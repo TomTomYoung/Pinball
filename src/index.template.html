@@ -138,15 +138,11 @@
         .audio-options label { display: block; margin: 6px 0; }
         .audio-options input[type="checkbox"] {display:inline-block;width:auto;margin-right:8px}
         .audio-options input:not([type="checkbox"]) { display: block; width: 100%; accent-color: #00aaff; }
-        #score-display { display: none; position: absolute; top: 8px; left: 8px; width: min(240px, 45%); aspect-ratio: 10 / 3; background-position: center; background-repeat: no-repeat; background-size: contain; z-index: 5; pointer-events: none; }
-        #score-display span { position: absolute; inset: 26% 10% 10%; display: flex; align-items: center; font: clamp(14px, 2vw, 23px) monospace; color: #e3f4ff; }
         .gallery-filters {display:flex;gap:8px;flex-wrap:wrap;max-width:1440px;margin:22px auto 0}
         .gallery-filters button[aria-pressed="true"] {background:#74d8ff;color:#092036}
         #feature-preset {margin:8px 0;width:100%}
         .entity-settings {margin-top:16px;padding-top:12px;border-top:1px solid #637486}
         .entity-settings textarea {display:block;width:100%;box-sizing:border-box;min-height:200px;background:#15212c;color:#e3f1ff;border:1px solid #68829c;font:12px/1.5 monospace;margin:10px 0;resize:vertical}
-        #feature-progress {color:#ffdc9b;line-height:1.6;max-width:80%;font-size:12px}
-        #play-controls button {min-width:0}
         [hidden] { display: none !important; }
         button:focus-visible { outline: 3px solid #7de5ff; outline-offset: 3px; }
         #table-gallery { position: fixed; inset: 0; z-index: 300; overflow: auto; padding: 36px clamp(16px, 4vw, 60px); box-sizing: border-box; background: radial-gradient(ellipse at 85% 0%, #16324a, transparent 60%), #0b1320; }
@@ -167,18 +163,9 @@
         .table-record { font: 11px monospace; color: #b8ccdf; margin: auto 0 12px; line-height: 1.7; }
         .table-copy button { background: var(--table-accent); color: #07131e; font-weight: bold; text-align: left; margin: 0; padding: 12px; }
         .table-copy button span { float: right; }
-        #table-info { position: absolute; top: 85px; left: 10px; right: 10px; z-index: 5; color: #dceefe; pointer-events: none; text-shadow: 0 2px 3px #000; font-size: 13px; }
-        #table-name { font-weight: bold; margin-bottom: 5px; }
-        #play-controls { position: absolute; bottom: 10px; left: 10px; right: 10px; z-index: 10; display: flex; justify-content: space-between; gap: 8px; }
-        #play-controls button { touch-action: none; user-select: none; margin: 0; min-height: 48px; border: 1px solid #5d7692; background: #102237ed; }
-        #play-controls .flipper-control { width: 24%; font-size: 18px; }
-        #play-controls .pressed { background: #285a7d; }
-        #launch-prompt { position: absolute; inset: 43% 12% auto; z-index: 7; padding: 18px; text-align: center; border: 1px solid #60c6ed; border-radius: 10px; background: #0d1c2ef0; pointer-events: none; line-height: 1.7; }
         #arcade-details { padding: 24px; line-height: 1.8; color: #c5d6e8; }
         #arcade-details h2 { color: #fff; }
         #round-result { max-width: 85%; text-align: center; line-height: 1.6; }
-        body.arcade-playing #phaser-container { width: 76%; }
-        body.arcade-playing #properties-panel { width: 24%; }
         @media (max-width: 720px) {
             #game-container { flex-direction: column; }
             #phaser-container { width: 100%; height: 60%; }
@@ -189,13 +176,8 @@
             #table-gallery { padding-top: 24px; }
             #table-grid { grid-template-columns: 1fr; }
             .table-card { min-height: 210px; }
-            body.arcade-playing #phaser-container { width: 100%; height: 100%; }
-            body.arcade-playing #properties-panel { display: none; }
-            #play-controls { gap: 4px; }
-            #play-controls button { padding: 8px; }
-            #score-display { width: 180px; }
-            #table-info { top: 64px; font-size: 11px; }
         }
+        /* PINBALL_ARCADE_STYLE */
     </style>
 </head>
 <body>
@@ -203,19 +185,21 @@
         <header class="gallery-header"><div><div class="eyebrow">THIRTY TABLES / THREE BALLS</div>
             <h1>PINBALL ARCADE</h1><p>定番・仕掛け・アクション、各10台。好きな台から始めましょう。</p></div>
             <button id="gallery-edit-button" disabled>エディターを開く</button></header>
-        <div class="gallery-filters" role="group" aria-label="台の分類"><button data-filter="all" aria-pressed="true">すべて 30</button><button data-filter="classic" aria-pressed="false">定番 10</button><button data-filter="lab" aria-pressed="false">新機能の試遊 10</button><button data-filter="action" aria-pressed="false">アクション 10</button></div>
+        <div class="gallery-filters" role="group" aria-label="台の分類"><button data-filter="all" aria-pressed="true">すべて 30</button><button data-filter="classic" aria-pressed="false">定番 10</button><button data-filter="lab" aria-pressed="false">仕掛け 10</button><button data-filter="action" aria-pressed="false">アクション 10</button></div>
+        <div class="gallery-search">
+            <input type="search" id="find-table" aria-label="台を検索" placeholder="名前・仕掛けで検索" maxlength="80">
+            <button id="clear-filter" hidden>絞り込みを解除</button>
+            <span id="table-count" role="status"></span>
+        </div>
         <p id="gallery-note" role="status">読み込み中…</p><div id="table-grid"></div>
     </section>
     <div id="game-container">
         <div id="phaser-container">
-            <div id="phaser-stage"><div id="score-display" aria-label="得点"><span id="current-score">Score: 0</span></div>
-                <div id="table-info" hidden><div id="table-name"></div><div id="round-progress"></div><div id="feature-progress"></div></div>
-                <div id="launch-prompt" hidden></div>
-            </div>
             <div id="control-panel">
                 <button id="tables-button" disabled>台を選ぶ</button>
                 <button id="test-button">テストプレイ</button>
-                <button id="stop-button" style="display: none;">エディターに戻る</button>
+                <button id="stop-button" style="display: none;" aria-label="エディターに戻る">編集へ</button>
+                <button id="pause-button" hidden title="一時停止（P）" aria-label="一時停止">Ⅱ 停止</button>
                 <button id="save-button">保存</button>
                 <button id="load-button">読込</button>
                 <button id="mute-button" aria-pressed="false">ミュート</button>
@@ -225,9 +209,25 @@
                     <p class="help">操作すると音声が有効になります。</p>
                 </div></details>
             </div>
+            <div id="readout" hidden>
+                <div id="score-display" aria-label="得点"><span id="current-score">Score: 0</span></div>
+                <div id="table-info" hidden><div id="table-name"></div><div id="round-progress"></div></div>
+            </div>
+            <div id="phaser-stage" tabindex="-1" aria-label="盤面"></div>
+            <div id="ball-info" hidden>
+                <div id="launch-prompt" hidden>
+                    <span id="ball-number"></span>
+                    <div id="aim" role="group" aria-label="発射方向">
+                        <button data-aim="-1" aria-pressed="false">↖ 左</button>
+                        <button data-aim="0" aria-pressed="true">標準</button>
+                        <button data-aim="1" aria-pressed="false">右 ↗</button>
+                    </div>
+                </div>
+                <div id="feature-progress"></div>
+            </div>
             <div id="play-controls" hidden>
                 <button id="left-control" class="flipper-control" aria-label="左フリッパー">◀ 左</button>
-                <button id="launch-button">発射</button><button id="action-control" hidden>特殊 E</button><button id="nudge-button">揺らす</button>
+                <button id="launch-button">発射</button><button id="action-control" hidden>特殊</button><button id="nudge-button" aria-label="揺らす">揺らす</button>
                 <button id="right-control" class="flipper-control" aria-label="右フリッパー">右 ▶</button>
             </div>
             <div id="game-over">
@@ -242,7 +242,7 @@
         </div>
         <div id="properties-panel">
             <section id="arcade-details" hidden><div class="eyebrow">TABLE GUIDE</div><h2 id="guide-name"></h2><p id="guide-description"></p><p id="guide-tip"></p>
-                <p>左：← / Z<br>右：→ / スラッシュ<br>発射：Space / Enter<br>揺らす：Q（2秒間隔）<br>特殊／チャージ：E（対応する台）</p>
+                <p>左：← / Z<br>右：→ / スラッシュ<br>発射方向：1 / 2 / 3<br>発射：Space / Enter<br>一時停止：P<br>揺らす：Q（2秒間隔）<br>特殊／チャージ：E（対応する台）</p>
                 <p>画面下のボタンでも操作できます。<br>1ゲーム3球、全バンパーで +1,000点。</p></section>
             <div id="editor-controls">
             <h2>ピンボールエディター</h2>
@@ -278,6 +278,13 @@
         </div>
     </div>
 
+    <dialog id="pause-dialog" aria-labelledby="pause-title">
+        <h2 id="pause-title">一時停止</h2>
+        <p id="pause-table"></p><p id="pause-tip"></p>
+        <p>左は ← / Z、右は → / スラッシュ。発射前に 1・2・3 で方向を選び、Space か Enter で発射します。Q で台を揺らし、対応する台では E で特殊操作ができます。</p>
+        <button id="resume-button" autofocus>再開する</button>
+        <button id="leave-button">台を選び直す</button>
+    </dialog>
     <!-- Generated by tools/build-game.py. Edit src/index.template.html, src/media.js and src/tables.js. -->
     <script id="embedded-assets" type="application/json">__PINBALL_ASSET_PACK__</script>
     <script>
@@ -403,6 +410,7 @@
         class PinballGame {
             constructor() {
                 this.mode = 'loading';
+                this.paused = false;
                 this.layoutData = null;
                 this.board = { ...DEFAULT_BOARD };
                 this.activeTable = null;
@@ -426,7 +434,9 @@
                     width: this.board.width, height: this.board.height,
                     backgroundColor: '#111111',
                     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-                    physics: { default: 'matter', matter: { gravity: { y: 1 }, debug: false } },
+                    // Use elapsed time, not one Matter tick per screen refresh.
+                    fps: { smoothStep: false },
+                    physics: { default: 'matter', matter: { gravity: { y: 1 }, autoUpdate: false, debug: false } },
                     audio: { noAudio: true },
                     scene: [this.editor, this.play]
                 });
@@ -444,10 +454,10 @@
 
             fitToolbar() {
                 const top = $('control-panel').getBoundingClientRect().bottom - $('phaser-container').getBoundingClientRect().top + 4;
-                $('phaser-stage').style.top = `${Math.ceil(top)}px`;
+                $('phaser-stage').style.top = document.body.classList.contains('in-play') ? '' : `${Math.ceil(top)}px`;
                 const box = $('audio-settings').getBoundingClientRect(), options = $('audio-settings').querySelector('.audio-options');
                 options.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - 238))}px`;
-                options.style.top = `${box.bottom + 4}px`;
+                options.style.top = `${Math.max(4, Math.min(box.bottom + 4, window.innerHeight - 232))}px`;
             }
 
             setupUIEvents() {
@@ -459,11 +469,28 @@
                     const index = PINBALL_TABLES.indexOf(this.activeTable);
                     this.startTable(PINBALL_TABLES[(index + 1) % PINBALL_TABLES.length].id);
                 });
+                $('find-table').addEventListener('input', () => this.arcade.render());
+                $('clear-filter').addEventListener('click', () => {
+                    $('find-table').value = '';
+                    document.querySelector('[data-filter="all"]').click();
+                    $('find-table').focus();
+                });
+                for (const button of document.querySelectorAll('[data-aim]')) {
+                    button.addEventListener('click', () => {
+                        this.selectAim(Number(button.dataset.aim));
+                        $('phaser-stage').focus({ preventScroll: true });
+                    });
+                }
+                $('pause-button').addEventListener('click', () => this.pauseRound());
+                $('resume-button').addEventListener('click', () => this.resumeRound());
+                $('pause-dialog').addEventListener('cancel', e => { e.preventDefault(); this.resumeRound(); });
+                $('leave-button').addEventListener('click', () => this.openGallery());
                 $('launch-button').addEventListener('click', () => this.play.launchBall());
                 const actionButton=$('action-control');
                 actionButton.addEventListener('pointerdown',event=>{
-                    if(this.mode!=='play'||this.play.waitingLaunch)return;
-                    event.preventDefault();actionButton.setPointerCapture(event.pointerId);this.actionPointers.add(event.pointerId);this.actionDown=true;actionButton.classList.add('pressed');
+                    if(this.mode!=='play'||this.paused||this.play.waitingLaunch)return;
+                    event.preventDefault();actionButton.setPointerCapture(event.pointerId);if (!this.actionPointers.size) this.play.runtime.press('action');
+                    this.actionPointers.add(event.pointerId);this.actionDown=true;actionButton.classList.add('pressed');
                 });
                 for(const type of ['pointerup','pointercancel','lostpointercapture'])actionButton.addEventListener(type,event=>{
                     const wasActive=this.actionPointers.has(event.pointerId);this.actionPointers.delete(event.pointerId);this.actionDown=this.actionPointers.size>0;
@@ -477,8 +504,9 @@
                 for (const side of ['left', 'right']) {
                     const button = $(side + '-control');
                     button.addEventListener('pointerdown', event => {
-                        if (this.mode !== 'play' || !this.activeTable) return;
+                        if (this.mode !== 'play' || this.paused) return;
                         event.preventDefault(); button.setPointerCapture(event.pointerId);
+                        if (!this.touch[side].size) this.play.runtime.press(side);
                         this.touch[side].add(event.pointerId); button.classList.add('pressed');
                     });
                     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, event => {
@@ -488,7 +516,20 @@
                     });
                 }
                 document.addEventListener('keydown', event => {
-                    if (this.mode !== 'play' || !this.activeTable || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+                    if (this.mode !== 'play' || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+                    if (event.code === 'KeyP') {
+                        event.preventDefault();
+                        if (!event.repeat) this.paused ? this.resumeRound() : this.pauseRound();
+                        return;
+                    }
+                    if (this.paused) return;
+                    if (!event.repeat) {
+                        const side = { ArrowLeft:'left', KeyZ:'left', ArrowRight:'right', Slash:'right', KeyE:'action' }[event.code];
+                        if (side) this.play.runtime.press(side);
+                    }
+                    if (!this.activeTable) return;
+                    if (/^(Digit|Numpad)[123]$/.test(event.code)) this.selectAim(Number(event.code.slice(-1)) - 2);
+                    if (event.target.closest('button,summary') && ['Space','Enter'].includes(event.code)) return;
                     if (['Space', 'Enter', 'KeyQ'].includes(event.code)) {
                         event.preventDefault();
                         if (!event.repeat) event.code === 'KeyQ' ? this.play.nudge() : this.play.launchBall();
@@ -512,14 +553,58 @@
                 for (const [id, field] of [['sfx-volume', 'sfxVolume'], ['music-volume', 'musicVolume']]) {
                     $(id).addEventListener('input', () => { this.audio[field] = Number($(id).value); this.audio.updateVolumes(); });
                 }
-                document.addEventListener('pointerdown', () => this.audio.gesture());
-                document.addEventListener('keydown', () => this.audio.gesture());
+                const unlock = () => { if (!this.paused) this.audio.gesture(); };
+                document.addEventListener('pointerdown', unlock);
+                document.addEventListener('keydown', unlock);
                 document.addEventListener('click', event => {
                     if (event.target.closest('button:not(:disabled)') && !event.target.closest('#mute-button')) this.audio.cue('ui-click');
                 }, true);
-                document.addEventListener('visibilitychange', () => { if (document.hidden) { this.audio.hide(); this.releaseControls(); } });
-                window.addEventListener('blur', () => { this.audio.hide(); this.releaseControls(); });
-                window.addEventListener('pagehide', () => this.audio.hide());
+                const hide = () => {
+                    if (this.mode === 'play' && this.play.matter.world.enabled) this.pauseRound();
+                    else { this.audio.hide(); this.releaseControls(); }
+                };
+                document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
+                window.addEventListener('blur', hide);
+                window.addEventListener('pagehide', hide);
+            }
+
+            selectAim(direction) {
+                if (this.mode !== 'play' || this.paused || !this.play.waitingLaunch) return;
+                this.play.aim = direction;
+                for (const button of document.querySelectorAll('[data-aim]')) {
+                    button.setAttribute('aria-pressed', String(Number(button.dataset.aim) === direction));
+                }
+            }
+
+            pauseRound() {
+                if (this.paused || this.mode !== 'play') return;
+                this.paused = true;
+                this.play.matter.world.pause();
+                this.play.input.keyboard.enabled = false;
+                this.releaseControls();
+                this.audio.hide();
+                $('audio-settings').open = false;
+                $('pause-table').textContent = this.activeTable?.name ?? 'テストプレイ';
+                $('pause-tip').textContent = [this.activeTable?.tip, this.activeTable?.control].filter(Boolean).join(' ');
+                $('pause-dialog').showModal();
+            }
+
+            resumeRound() {
+                if (!this.paused || this.mode !== 'play' || document.hidden) return;
+                this.paused = false;
+                $('pause-dialog').close();
+                this.play.input.keyboard.resetKeys();
+                this.play.input.keyboard.enabled = true;
+                if (!this.play.waitingLaunch) this.play.matter.world.resume();
+                this.audio.gesture();
+                $('phaser-stage').focus({ preventScroll: true });
+            }
+
+            openFromLink() {
+                const query = new URLSearchParams(location.search);
+                const id = query.get('table');
+                if (id && PINBALL_TABLES.some(t => t.id === id)) this.startTable(id);
+                else if (query.get('edit') === '1') this.closeGallery();
             }
 
             notify(message, error = false) {
@@ -528,6 +613,10 @@
             }
 
             setMode(mode) {
+                if (this.paused && mode !== 'play') {
+                    this.paused = false;
+                    $('pause-dialog').close();
+                }
                 this.mode = mode;
                 const editing = mode === 'edit';
                 const playing = mode === 'play' || mode === 'over';
@@ -542,6 +631,12 @@
                 $('properties-panel').inert = !editing && !arcade;
                 $('properties-panel').style.opacity = editing || arcade ? '1' : '0.5';
                 document.body.classList.toggle('arcade-playing', arcade);
+                document.body.classList.toggle('in-play', playing);
+                $('readout').hidden = !playing;
+                $('ball-info').hidden = !arcade;
+                $('pause-button').hidden = mode !== 'play';
+                $('audio-settings').open = false;
+                if (playing) document.body.style.setProperty('--accent', this.activeTable?.accent || '#65dcff');
                 $('game-over').style.display = mode === 'over' ? 'flex' : 'none';
                 $('restart-button').disabled = mode !== 'over';
                 $('score-display').style.display = playing ? 'block' : 'none';
@@ -555,6 +650,7 @@
                 $('tables-button').disabled = !editing && !playing;
                 if (!playing) $('launch-prompt').hidden = true;
                 if (mode !== 'play') this.releaseControls();
+                else $('phaser-stage').focus({ preventScroll: true });
                 this.fitToolbar();
             }
 
@@ -607,9 +703,15 @@
                 const best = this.arcade.best(game.table.id);
                 $('round-progress').textContent = `残り ${game.ballsLeft}球　/　${game.targetAwarded ? '目標達成' : '目標 ' + game.table.target}　/　BEST ${best}　/　的 ${game.hitBumpers.size}/${game.bumperCount}${game.sweepAwarded ? ' +1,000達成' : ''}`;
                 $('launch-prompt').hidden = !game.waitingLaunch || game.isGameOver;
-                $('launch-prompt').textContent = `${4 - game.ballsLeft}球目 — 発射ボタン / Space / Enter`;
+                $('ball-number').textContent = `${4 - game.ballsLeft}球目の方向`;
+                $('feature-progress').hidden = game.waitingLaunch || game.isGameOver;
+                if (game.waitingLaunch) {
+                    this.selectAim(game.aim);
+                    $('feature-progress').textContent = '';
+                }
                 $('launch-button').disabled = !game.waitingLaunch;
-                $('nudge-button').disabled = game.waitingLaunch;
+                $('nudge-button').disabled = game.waitingLaunch || game.runtime.time < game.nextNudgeAt;
+                if (game.waitingLaunch) $('nudge-button').textContent = '揺らす';
             }
 
             setScore(score) { $('current-score').textContent = `Score: ${score}`; }
@@ -959,6 +1061,7 @@
                 if (this.app.arcade) {
                     this.app.arcade.render();
                     $('gallery-edit-button').disabled = false;
+                    this.app.openFromLink?.();
                 }
                 this.app.notify('壁・バンパー・左右フリッパー・開始位置を配置できます。');
                 if (this.app.media?.failures.length) this.app.notify('一部の画像を読み込めませんでした。該当する物体は図形で表示します。', true);
@@ -1234,6 +1337,8 @@
                 this.isPlaying = true;
                 this.table = PINBALL_TABLES.find(table => table.id === data.tableId) ?? null;
                 this.ballsLeft = this.table ? 3 : 1;
+                this.aim = 0;
+                this.elapsed = 0;
                 this.waitingLaunch = false;
                 this.hitBumpers = new Set();
                 this.sweepAwarded = false;
@@ -1278,6 +1383,7 @@
             }
             prepareBall() {
                 this.waitingLaunch = true;
+                this.elapsed = 0;
                 this.app.releaseControls?.();this.runtime?.resetRound();
                 this.ball.setPosition(this.spawn.x, this.spawn.y);
                 this.ball.setVelocity(0, 0);
@@ -1292,19 +1398,23 @@
                 this.app.updateRound?.(this);
             }
             launchBall() {
-                if (!this.table || this.isGameOver || !this.waitingLaunch || this.app.mode !== 'play') return;
+                if (!this.table || this.app.paused || this.isGameOver || !this.waitingLaunch || this.app.mode !== 'play') return;
                 this.waitingLaunch = false;
-                this.ball.setVelocity(this.table.launch.x, this.table.launch.y);
+                const [left, right] = SIDE_SHOTS[this.table.id];
+                const horizontal = this.aim < 0 ? left : this.aim > 0 ? right : this.table.launch.x;
+                this.ball.setVelocity(horizontal, this.table.launch.y);
                 this.matter.world.resume();
                 this.app.audio?.cue('game-start');
+                $('phaser-stage').focus?.({ preventScroll: true });
                 this.app.updateRound?.(this);
             }
             nudge() {
-                if (!this.table || this.isGameOver || this.waitingLaunch || this.app.mode !== 'play' || this.time.now < this.nextNudgeAt) return;
+                if (!this.table || this.isGameOver || this.waitingLaunch || this.app.mode !== 'play' || this.app.paused || this.runtime.time + 1e-8 < this.nextNudgeAt) return;
                 const balls=this.runtime.liveBalls().filter(b=>!b.runtime.heldBy&&b.gameObject.y<=920);if(!balls.length)return;
                 for(const b of balls){const ball=b.gameObject,velocity=ball.body.velocity;b.setVelocity(velocity.x+(ball.x<this.board.width/2?3:-3),Math.min(velocity.y,0)-4);}
-                this.nextNudgeAt = this.time.now + 2000;
+                this.nextNudgeAt = this.runtime.time + 2;
                 this.app.audio?.cue('wall-soft');
+                $('phaser-stage').focus?.({ preventScroll: true });
             }
             beforePhysicsStep(event={}) {
                 if (this.isGameOver||this.waitingLaunch) return;
@@ -1315,8 +1425,7 @@
                 const sounds = new Set();
                 for (const object of this.objects) {
                     if (object.type !== 'flipper') continue;
-                    const down = object.isLeft ? this.keys.left.isDown || this.keys.z.isDown || !!this.app.touch?.left.size :
-                        this.keys.right.isDown || this.keys.slash.isDown || !!this.app.touch?.right.size;
+                    const down = this.runtime.input[object.isLeft ? 'left' : 'right'];
                     if (down !== object.isFlipping) sounds.add(down ? 'flipper-up' : 'flipper-down');
                     if(!this.runtime?.controlFlipper(object,down)){if (down) object.flip(); else object.reset();}
                     object.drive();
@@ -1324,19 +1433,45 @@
                 for (const sound of sounds) this.app.audio?.cue(sound);
             }
             afterPhysicsStep(){this.runtime?.afterStep();}
-            update() {
+            update(time, delta = 0) {
+                if (this.app.paused || this.isGameOver) return;
+                const world = this.matter.world;
+                // Run gameplay and drain detection on the same clock. Never replay time
+                // spent on a suspended tab or advance the next ball before launch.
+                if (!world.autoUpdate && world.enabled && !this.waitingLaunch) {
+                    const tick = 1000 / 60;
+                    this.elapsed += Math.min(100, Math.max(0, delta));
+                    while (this.elapsed + 1e-8 >= tick && world.enabled && !this.isGameOver && !this.waitingLaunch) {
+                        this.elapsed -= tick;
+                        world.step(tick);
+                        this.checkDrain();
+                    }
+                }
+                // Also process externally placed balls when stepping a scene by hand.
+                if (delta === 0) this.checkDrain();
                 this.runtime?.draw();
-                if(this.isGameOver||this.waitingLaunch)return;
+                if (!this.table || this.waitingLaunch || this.isGameOver) return;
+                const remaining = Math.ceil((this.nextNudgeAt - this.runtime.time - 1e-8) * 10);
+                const nudge = $('nudge-button');
+                nudge.disabled = remaining > 0;
+                const label = remaining > 0 ? (remaining / 10).toFixed(1) + '秒' : '揺らす';
+                if (nudge.textContent !== label) nudge.textContent = label;
+                const charged = this.objects.filter(o => o.runtime?.active && o.entity?.components?.charge)
+                    .map(o => Math.round(o.runtime.charge)).join(' / ');
+                const live = this.runtime.liveBalls().length;
+                const detail = [live > 1 && live + '球', charged && '充填 ' + charged, this.table.control || this.table.tip]
+                    .filter(Boolean).join('　');
+                const feature = $('feature-progress');
+                if (feature.textContent !== detail) feature.textContent = detail;
+            }
+            checkDrain() {
+                if (this.isGameOver || this.waitingLaunch) return;
                 for(const ball of this.runtime.liveBalls())if(!ball.runtime.heldBy&&ball.gameObject.y>this.board.height+ball.radius+50)this.runtime.destroy(ball);
                 this.runtime.flush();
                 if(!this.runtime.liveBalls().length&&!this.runtime.hasPendingBalls()){
                     this.ballsLeft--;
                     if(this.table&&this.ballsLeft>0){this.app.audio?.cue('drain');this.prepareBall();}else this.gameOver();
                 }
-                if(this.table?.group==='lab'||this.table?.group==='action'){
-                    const charged=this.objects.filter(o=>o.runtime?.active&&o.entity?.components?.charge).map(o=>Math.round(o.runtime.charge)).join(' / ');
-                    $('feature-progress').textContent=`プレイ中 ${this.runtime.liveBalls().length}球${charged?'　充填 '+charged:''}　${this.table.control??''}`;
-                }else $('feature-progress').textContent='';
             }
             handleCollision(event) {
                 if(this.isGameOver||this.waitingLaunch||!this.runtime)return;

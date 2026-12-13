@@ -79,10 +79,16 @@ test('揺らしの間隔・落球後の無効化・速度上限を守り、起�
     assert.deepEqual({ ...g.ball.gameObject.body.velocity }, initial);
     g.launchBall(); g.nudge(); const first = { ...g.ball.gameObject.body.velocity }; g.nudge();
     assert.deepEqual({ ...g.ball.gameObject.body.velocity }, first);
-    g.time.now = 2001; g.nudge(); assert.notDeepEqual({ ...g.ball.gameObject.body.velocity }, first);
+    step(g, 119);
+    const early = { ...g.ball.gameObject.body.velocity };
+    g.time.now = 9000; g.nudge(); // wall-clock time may have passed while paused
+    assert.deepEqual({ ...g.ball.gameObject.body.velocity }, early);
+    step(g, 1);
+    const ready = { ...g.ball.gameObject.body.velocity };
+    g.nudge(); assert.notDeepEqual({ ...g.ball.gameObject.body.velocity }, ready);
     g.ball.setVelocity(80, -80); g.beforePhysicsStep();
     assert(Math.hypot(g.ball.gameObject.body.velocity.x, g.ball.gameObject.body.velocity.y) <= 22.001);
-    g.time.now = 5000; g.ball.setPosition(400, 950); g.ball.setVelocity(1, 2); g.nudge();
+    step(g, 120); g.ball.setPosition(400, 950); g.ball.setVelocity(1, 2); g.nudge();
     assert.equal(g.ball.gameObject.body.velocity.y, 2);
     g.gameOver(); const score = g.score; g.addScore(1000); g.launchBall(); assert.equal(g.score, score);
     g.shutdown();
@@ -99,3 +105,85 @@ test('最高得点は台ごとに保存し、不正値・保存拒否でプレ�
     assert.doesNotThrow(() => scores.record(one, 2000)); assert.equal(scores.best(one.id), 2000); assert(scores.storageWarning);
 });
 
+
+test('描画が30・60・90・120・144Hzでも同じ秒数で同じ軌道・衝突・得点になる', () => {
+    const a = loadApp();
+    for (const id of ['classic', 'lab-prisms', 'action-spark']) {
+        const paths = [30, 60, 90, 120, 144].map(hz => {
+            const g = gameFor(a, a.PINBALL_TABLES.find(t => t.id === id));
+            const world = g.matter.world;
+            world.autoUpdate = false;
+            g.launchBall();
+            const states = [];
+            for (let i = 1; i <= 4 * hz; i++) {
+                world.update(i * 1000 / hz, 1000 / hz);
+                g.update(i * 1000 / hz, 1000 / hz);
+                if (i === hz / 2) assert.equal(g.runtime.frame, 30);
+                if (i % (hz / 2) === 0) states.push([g.runtime.frame, g.score, g.ballsLeft,
+                    ...g.runtime.liveBalls().map(o => [o.gameObject.x, o.gameObject.y])]);
+            }
+            g.shutdown();
+            return states;
+        });
+        for (const path of paths) assert.deepEqual(path, paths[0], id);
+    }
+});
+
+test('全30台の左右と標準の90コースで球が外壁を抜けず、放置時も次球待ちか終了まで進む', () => {
+    const a = loadApp();
+    for (const table of a.PINBALL_TABLES) {
+        const shots = [];
+        for (const side of [-1, 0, 1]) {
+            const g = gameFor(a, table);
+            g.matter.world.autoUpdate = false;
+            g.aim = side;
+            g.launchBall();
+            const vx = g.ball.gameObject.body.velocity.x;
+            if (!side) assert.equal(vx, table.launch.x);
+            else assert.equal(Math.sign(vx), side);
+            shots.push(vx);
+            for (let i = 0; i < 3600 && !g.waitingLaunch && !g.isGameOver; i++) {
+                g.update(i * 1000 / 60, 1000 / 60);
+                for (const ball of g.runtime.liveBalls()) {
+                    const { x, y } = ball.gameObject;
+                    assert(x > 0 && x < 800 && y >= 0 && Number.isFinite(y), table.id);
+                }
+            }
+            assert(g.waitingLaunch || g.isGameOver, table.id);
+            assert(g.isGameOver || g.ballsLeft === 2);
+            g.shutdown();
+        }
+        assert.equal(new Set(shots).size, 3, table.id);
+    }
+});
+
+test('長い描画停止後は最大6ステップ、停止中の経過時間を次の球に持ち越さない', () => {
+    const a = loadApp(), g = gameFor(a, a.PINBALL_TABLES[0]);
+    g.matter.world.autoUpdate = false;
+    g.launchBall();
+    g.update(9000, 9000);
+    assert.equal(g.runtime.frame, 6);
+    g.ball.setPosition(400, 1200);
+    g.update(9100, 100);
+    assert(g.waitingLaunch);
+    assert.equal(g.runtime.frame, 7);
+    g.update(9600, 500);
+    g.launchBall();
+    g.update(9608, 8);
+    assert.equal(g.runtime.frame, 7);
+    g.shutdown();
+});
+
+test('物理更新の間に離した入力も1回ずつ反映し、取り消し後に発動しない', () => {
+    const a = loadApp(), g = gameFor(a, a.PINBALL_TABLES[0]);
+    g.launchBall();
+    const left = g.objects.find(o => o.type === 'flipper' && o.isLeft);
+    g.runtime.press('left'); g.runtime.press('left');
+    for (const down of [true, false, true, false]) {
+        step(g, 1);
+        assert.equal(left.isFlipping, down);
+    }
+    g.runtime.press('left'); g.runtime.cancelInput(); step(g, 1);
+    assert(!left.isFlipping);
+    g.shutdown();
+});

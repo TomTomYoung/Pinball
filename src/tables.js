@@ -93,6 +93,25 @@ const PINBALL_TABLES = (() => {
     ];
 })();
 
+// Horizontal velocities per 1/60 s at launch. The middle choice always
+// uses the table's original launch vector. Side shots follow the table geometry.
+const SIDE_SHOTS = {
+    classic: [-2, 2], cascade: [-2.75, .75], orbit: [-2.75, 4.25],
+    towers: [-1.25, 3.5], diamond: [-1.25, 1.25], crossfire: [-2, 2],
+    slalom: [-4.25, 1.25], bankshot: [-2.75, 1.25], pinforest: [-1.25, .75],
+    gauntlet: [-3.5, 2],
+    'lab-accelerator': [-3.5, 2], 'lab-mirrors': [-.75, 4.25],
+    'lab-magnets': [-1.25, .75], 'lab-warps': [-2.75, 3.5],
+    'lab-breakers': [-2.75, 2], 'lab-prisms': [-2.75, 2.75],
+    'lab-recycler': [-1.25, 1.25], 'lab-launcher': [-2.75, 4.25],
+    'lab-charge-swing': [-2, 2], 'lab-extend-burst': [-2.75, 2.75],
+    'action-giant': [-2, 2], 'action-blast': [-2.75, 2.75],
+    'action-spark': [-1.25, 4.25], 'action-pierce': [-3.5, 3.5],
+    'action-enemies': [-4.25, 2], 'action-counter': [-.75, 1.25],
+    'action-construction': [-2, 1.25], 'action-defense': [-2, 2],
+    'action-machines': [-1.25, .75], 'action-onslaught': [-2, 2]
+};
+
 class TableArcade {
     constructor(app) {
         this.app = app;
@@ -114,8 +133,14 @@ class TableArcade {
     }
     render() {
         const grid = $('table-grid'); grid.replaceChildren();
+        const words = $('find-table').value.normalize('NFKC').toLowerCase().trim().split(/\s+/);
+        let count = 0;
         PINBALL_TABLES.forEach((table, i) => {
             if(this.filter&&this.filter!=='all'&&(table.group??'classic')!==this.filter)return;
+            const info = [table.name, table.id, table.level, table.description, table.tip, table.control]
+                .join(' ').normalize('NFKC').toLowerCase();
+            if (!words.every(word => info.includes(word))) return;
+            count++;
             const card = document.createElement('article'); card.className = 'table-card';
             card.style.setProperty('--table-accent', table.accent);
             card.innerHTML = `<div class="table-preview">${this.preview(table)}</div>
@@ -126,6 +151,8 @@ class TableArcade {
             card.querySelector('button').addEventListener('click', () => this.app.startTable(table.id));
             grid.appendChild(card);
         });
+        $('table-count').textContent = count ? `${count}台を表示` : '該当する台がありません';
+        $('clear-filter').hidden = count === PINBALL_TABLES.length;
         $('gallery-note').textContent = this.storageWarning ? 'この環境では記録を保存できません。この画面を開いている間は保持します。' :
             '1ゲーム3球。全バンパーに当てると +1,000点。目標スコアを超えても最後の球まで遊べます。';
     }

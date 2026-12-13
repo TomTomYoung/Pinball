@@ -106,7 +106,11 @@ test('実衝突で得点0を維持し、通常得点は一回だけ加算する'
     await page.evaluate(() => {
         const g = pinballGame.play; window.testHits = 0;
         g.matter.world.on('collisionstart', event => {
-            if (event.pairs.some(p => [p.bodyA, p.bodyB].some(b => b.gameObject?.userData?.type === 'bumper'))) window.testHits++;
+            if (event.pairs.some(p => [p.bodyA, p.bodyB].some(b => b.gameObject?.userData?.type === 'bumper'))) {
+                // Freeze on contact so a second bounce cannot outrun the next browser command.
+                window.testHits++;
+                g.matter.world.pause();
+            }
         });
         g.ball.gameObject.setPosition(400, 260); g.ball.setVelocity(0, 2);
     });
@@ -115,8 +119,9 @@ test('実衝突で得点0を維持し、通常得点は一回だけ加算する'
     await page.evaluate(() => {
         const g = pinballGame.play; g.objects.find(o => o.type === 'bumper').score = 75;
         g.ball.gameObject.setPosition(400, 200); g.ball.setVelocity(0, 0);
+        g.matter.world.resume();
     });
-    await page.waitForFunction(() => window.testHits >= 2);
+    await page.waitForFunction(() => window.testHits === 2);
     await page.evaluate(() => pinballGame.play.matter.world.pause());
     assert.equal(await page.evaluate(() => pinballGame.play.score), 75);
 });
