@@ -5,6 +5,7 @@ class EntityRuntime {
         this.scene=scene; this.time=0; this.dt=1/60; this.serial=0; this.contactSerial=0; this.frame=0;
         this.records=new Map();this.byId=new Map();this.queue=[];this.removals=[];this.signals=[];this.pendingBursts=[];
         this.input={left:false,right:false,action:false};this.lastTap={};this.sequence=[];this.cancelled=false;
+        this.presses = { left:0, right:0, action:0 };
         this.seed=(scene.layoutData.seed??12345)>>>0;this.trace=[];this.eventBudget=0;this.round=0;this.action=new ActionRuntime(this);
         for(const o of scene.objects)this.register(o);
         for(const o of [...this.records.keys()])this.emit(o,'spawn',null,{});
@@ -78,7 +79,13 @@ class EntityRuntime {
     }
     enqueue(action) { if(this.queue.length<256)this.queue.push(action); }
     flush() { let n=0;while(this.queue.length&&n++<512)this.queue.shift()();if(this.queue.length){this.queue=[];this.scene.app.notify?.('連鎖作用が上限に達しました。');}for(const remove of this.removals.splice(0))remove(); }
+    // A full press/release can occur between physics ticks, e.g. on 144 Hz displays.
+    press(side) {
+        if (this.scene.waitingLaunch || this.scene.isGameOver) return;
+        this.presses[side] = Math.min(3, this.presses[side] + 1);
+    }
     cancelInput() {
+        this.presses = { left:0, right:0, action:0 };
         this.cancelled=true;this.sequence=[];this.lastTap={};
         for(const [o,r]of this.records){r.chargeLevel=0;r.releasedCharge=0;r.flipperState='ready';r.down=false;if(o.type==='flipper')o.reset();if(r.spec.components?.capture?.manual)r.charge=0;}
         for(const action of ['left','right','action'])if(this.input[action])for(const o of this.records.keys())this.emit(o,'input.cancel',null,{action});
@@ -89,6 +96,10 @@ class EntityRuntime {
         const next={left:!!(keys.left?.isDown||keys.z?.isDown||touch.left?.size),right:!!(keys.right?.isDown||keys.slash?.isDown||touch.right?.size),action:!!(keys.action?.isDown||this.scene.app.actionDown)};
         const cancelled=this.cancelled;this.cancelled=false;
         for(const action of ['left','right','action']){
+            if (this.presses[action] && !this.input[action]) {
+                next[action] = true;
+                this.presses[action]--;
+            }
             if(next[action]&&!this.input[action]) {
                 if(action==='action')this.actionHeldSince=this.time;
                 for(const o of this.records.keys())this.emit(o,'input.down',null,{action});

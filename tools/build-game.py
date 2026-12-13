@@ -15,6 +15,7 @@ for asset in manifest['assets']:
         raise SystemExit('Stale asset manifest: '+asset['path'])
     pack[asset['id']]={**asset,'url':'data:'+mimes[asset['format']]+';base64,'+base64.b64encode(data).decode()}
 template=(ROOT/'src/index.template.html').read_text()
+template=template.replace('/* PINBALL_ARCADE_STYLE */',(ROOT/'src/arcade.css').read_text())
 runtime=(ROOT/'src/media.js').read_text()
 tables=(ROOT/'src/tables.js').read_text()
 assert template.count('__PINBALL_ASSET_PACK__')==1

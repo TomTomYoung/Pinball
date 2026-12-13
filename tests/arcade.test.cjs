@@ -21,7 +21,8 @@ async function open(t, options = {}, init) {
     page.on('pageerror', e => errors.push(e.message)); page.on('request', r => requests.push(r.url()));
     t.after(async () => {
         await context.close(); assert.deepEqual(errors, []);
-        assert(requests.every(u => u === url || u.startsWith('data:') || u === 'https://cdnjs.cloudflare.com/ajax/libs/phaser/3.60.0/phaser.min.js'));
+        const localDocuments = [url, url + '?table=action-spark', url + '?edit=1', url + '?table=unknown'];
+        assert(requests.every(u => localDocuments.includes(u) || u.startsWith('data:') || u === 'https://cdnjs.cloudflare.com/ajax/libs/phaser/3.60.0/phaser.min.js'));
     });
     if (init) await page.addInitScript(init);
     await page.goto(url); await page.waitForFunction(() => typeof pinballGame !== 'undefined' && pinballGame.mode === 'edit');
@@ -148,3 +149,85 @@ test('390px幅で30台と操作ボタンが収まり、左右同時タッチと�
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
+
+test('台の検索と絞り込み、台・編集への直通リンク、未知の台は一覧に戻す', async t => {
+    const p = await open(t);
+    await p.fill('#find-table', 'ＣＬＡＳＳＩＣ  三角');
+    assert.equal(await p.locator('[data-play]').count(), 1);
+    await p.click('[data-filter="lab"]');
+    assert.equal(await p.locator('[data-play]').count(), 0);
+    await p.click('#clear-filter');
+    assert.equal(await p.locator('[data-play]').count(), 30);
+    await p.goto(url + '?table=action-spark');
+    await p.waitForFunction(() => pinballGame.mode === 'play');
+    assert.equal(await p.evaluate(() => pinballGame.play.table.id), 'action-spark');
+    await p.goto(url + '?edit=1');
+    await p.waitForFunction(() => pinballGame.mode === 'edit');
+    assert(await p.locator('#add-wall-button').isVisible());
+    await p.goto(url + '?table=unknown');
+    await p.locator('[data-play="classic"]').waitFor();
+    assert(await p.locator('#table-gallery').isVisible());
+});
+
+test('発射方向を変え、手動停止とフォーカス喪失で物理・入力・音が止まり、再開して次球へ進む', async t => {
+    const p = await open(t);
+    await play(p, 'classic');
+    await p.click('[data-aim="-1"]');
+    await p.keyboard.press('p');
+    await p.waitForSelector('#pause-dialog[open]');
+    await p.click('#resume-button');
+    assert(await p.evaluate(() => pinballGame.play.waitingLaunch && !pinballGame.play.matter.world.enabled));
+    await p.keyboard.press('Space');
+    await p.waitForFunction(() => pinballGame.play.ball.gameObject.x < 400);
+    await p.keyboard.down('z');
+    await p.waitForFunction(() => pinballGame.play.runtime.input.left);
+    await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await p.keyboard.up('z');
+    const state = () => p.evaluate(() => {
+        const g = pinballGame.play;
+        return [g.runtime.frame, g.ball.gameObject.y, g.ballsLeft, g.score, g.runtime.input.left, pinballGame.audio.nodes.size];
+    });
+    const frozen = await state();
+    assert.deepEqual(frozen.slice(-2), [false, 0]);
+    await p.keyboard.press('q');
+    await p.waitForFunction(() => pinballGame.game.loop.frame > 0);
+    assert.deepEqual(await state(), frozen);
+    await p.click('#resume-button');
+    await p.waitForFunction(frame => pinballGame.play.runtime.frame > frame, frozen[0]);
+    await drain(p);
+    await p.keyboard.press('3');
+    assert.equal(await p.locator('[data-aim="1"]').getAttribute('aria-pressed'), 'true');
+    await p.keyboard.press('Enter');
+    await p.waitForFunction(() => pinballGame.play.ball.gameObject.x > 400);
+    await p.click('#pause-button');
+    await p.click('#leave-button');
+    await p.waitForFunction(() => pinballGame.mode === 'edit');
+    assert(await p.locator('#table-gallery').isVisible());
+    assert(!(await p.evaluate(() => pinballGame.paused)));
+});
+
+test('縦横を切り替えても表示と操作が盤面にかぶらず、両手のボタンが押せる', async t => {
+    const p = await open(t, { hasTouch:true });
+    await play(p, 'action-onslaught');
+    for (const [width,height] of [[320,568],[375,760],[568,320],[740,360],[1280,800]]) {
+        await p.setViewportSize({width,height});
+        await p.waitForFunction(() => {
+            const canvas = document.querySelector('canvas').getBoundingClientRect();
+            const stage = document.querySelector('#phaser-stage').getBoundingClientRect();
+            return Math.abs(canvas.width - Math.min(stage.height * .8, stage.width)) < 1;
+        });
+        const blocked = await p.evaluate(() => {
+            const b = document.querySelector('canvas').getBoundingClientRect();
+            return [...document.querySelectorAll('#control-panel > button,summary,#readout,#play-controls button,#aim button')]
+                .filter(e => {
+                    const r = e.getBoundingClientRect();
+                    if (!r.width) return false;
+                    const overlapped = r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1;
+                    const onTop = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                    return overlapped || r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.top < 0 ||
+                        (e.tagName === 'BUTTON' && !e.contains(onTop));
+                }).map(e => e.id || e.textContent);
+        });
+        assert.deepEqual(blocked, [], width + 'px ' + blocked);
+    }
+});

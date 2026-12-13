@@ -1,0 +1,121 @@
+/* The playfield always gets its own rectangle. No HUD layer obscures the ball. */
+body { height: 100dvh; font-family: system-ui, sans-serif; }
+.gallery-search { display:flex; align-items:center; gap:10px; flex-wrap:wrap; max-width:1440px; margin:8px auto; }
+#find-table { flex: 1 1 180px; max-width:360px; min-width:0; background:#071322; border:1px solid #4f6c82;
+    border-radius:6px; color:#edfaff; padding:10px 12px; font:inherit; }
+#find-table::placeholder { color:#9eb2c6; }
+#clear-filter { margin:0; }
+#table-count { font-size:13px; color:#b1e8ff; }
+#table-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); }
+#table-grid .table-card { min-width:0; }
+#table-grid .table-copy { overflow-wrap:anywhere; }
+#phaser-stage:focus { outline:0; }
+#game-over { justify-content:safe center; overflow:auto; padding:12px; box-sizing:border-box; z-index:20; }
+#game-over > * { flex-shrink:0; }
+#pause-dialog { border:1px solid #45718e; border-radius:16px; width:min(25em,82vw); max-height:80dvh;
+    box-sizing:border-box; padding:20px; background:#101f31; color:#d6e5f4; line-height:1.65; }
+#pause-dialog::backdrop { background:#010b17ce; }
+#pause-dialog h2 { font-size:1.15rem; margin:0; color:var(--accent); }
+#pause-table { font-weight:700; color:white; }
+#pause-dialog button { min-height:44px; margin:0 4px 4px 0; }
+#resume-button { background:var(--accent); color:#051627; font-weight:700; }
+#game-container { background:#080f1b; }
+.in-play #phaser-container {
+    width:100%; height:100%; display:grid; min-width:0; min-height:0; box-sizing:border-box;
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto auto minmax(0,1fr) auto auto;
+    grid-template-areas:"bar" "score" "field" "aim" "pads";
+    background:radial-gradient(ellipse at 50% 32%,#112336,#080f1b 80%);
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+.in-play #properties-panel { display:none; }
+@media(min-width:1000px) and (min-height:570px) {
+    .arcade-playing #properties-panel { display:block; background:#101e2d; border-left:1px solid #24364d; width:clamp(280px,24vw,380px); flex-shrink:0; }
+    .arcade-playing #arcade-details { padding:14px; font-size:15px; }
+    #guide-tip { border-left:3px solid var(--accent); padding-left:12px; color:#fff; }
+}
+.in-play #phaser-stage { position:relative; grid-area:field; min-width:0; min-height:0; inset:auto; }
+.in-play #control-panel { position:relative; grid-area:bar; inset:auto; padding:6px; align-items:center; gap:5px; justify-content:center; }
+.in-play #control-panel button, .in-play summary {
+    background:#15263a; border:1px solid #2b435b; color:#e2edff; font:600 13px system-ui,sans-serif;
+    height:38px; width:auto; min-width:44px; padding:0 13px; margin:0; border-radius:7px; box-sizing:border-box; white-space:nowrap;
+}
+.in-play #audio-settings summary { display:grid; place-items:center; padding:0 8px; }
+.in-play #audio-settings summary::-webkit-details-marker { display:none; }
+.in-play #control-panel button:hover, .in-play #audio-settings[open] summary { border-color:var(--accent); }
+.in-play .audio-options { max-height:calc(100dvh - 12px); overflow:auto; }
+#readout { grid-area:score; display:flex; gap:16px; align-items:center; justify-content:center; padding:4px 8px 7px; }
+#score-display { color:var(--accent); font:700 clamp(16px,2.3vw,27px) ui-monospace,monospace;
+    font-variant-numeric:tabular-nums; background:none !important; white-space:nowrap; }
+#table-name { font-size:14px; font-weight:700; color:#f7fbff; }
+#round-progress { font-size:12px; font-variant-numeric:tabular-nums; color:#b0cbdc; }
+#ball-info { grid-area:aim; min-width:0; display:grid; place-items:center; min-height:50px; }
+#launch-prompt, #aim { display:flex; align-items:center; gap:5px; }
+#ball-number { color:#e1efff; font-size:13px; margin-inline-end:5px; }
+#aim button { margin:0; font-weight:bold; background:#16283b; color:#e0f3ff; height:42px; min-width:56px; padding:0 10px; border-radius:7px; }
+#aim [aria-pressed="true"] { background:var(--accent); color:#061528; }
+#feature-progress { text-align:center; font-size:13px; color:#d1e6f6; padding:4px 10px; line-height:1.45; }
+#play-controls { grid-area:pads; display:flex; gap:7px; min-width:0; padding:0 8px 8px; }
+#play-controls button {
+    min-height:clamp(50px,8dvh,76px); touch-action:none; user-select:none; -webkit-user-select:none;
+    -webkit-touch-callout:none; margin:0; border-radius:10px; border:1px solid #3a566f;
+    font:700 15px system-ui,sans-serif; min-width:0; background:#1c3048; flex:1; padding:0 5px;
+}
+#play-controls .flipper-control { flex:2; font-size:19px; background:#184257; border-color:#32768c; }
+#play-controls #launch-button:enabled { background:var(--accent); color:#051322; }
+#play-controls #action-control { color:#ffdc8a; }
+#play-controls .flipper-control.pressed, #play-controls button:active:not(:disabled), #play-controls #action-control.pressed {
+    color:#03192b; background:#b9f2ff; transform:translateY(2px);
+}
+#play-controls #nudge-button { font-variant-numeric:tabular-nums; }
+@media (max-width:650px), (max-height:500px) {
+    .in-play #control-panel { gap:4px; padding:4px; }
+    .in-play #control-panel button, .in-play #audio-settings summary { height:38px; padding:0 5px; font-size:12px; }
+    .in-play #control-panel .button-icon { display:none; }
+    #readout { gap:8px; padding:2px 6px 5px; flex-wrap:wrap; }
+    #table-info { display:contents; }
+    #table-name { font-size:13px; }
+    #round-progress { font-size:11px; text-align:center; width:100%; }
+    #play-controls { gap:4px; padding:0 4px 5px; }
+    #play-controls button { font-size:13px; flex:1 0 48px; padding:0; }
+    #play-controls .flipper-control { flex:2 0 58px; font-size:16px; }
+    #feature-progress { font-size:12px; }
+}
+@media (max-width:360px) {
+    .in-play #control-panel button, .in-play #audio-settings summary { padding:0 3px; }
+    #readout { gap:4px; }
+    #table-name { font-size:12px; }
+    #play-controls button { font-size:12px; }
+}
+/* In a short landscape viewport the flippers stay under the player's thumbs. */
+@media (orientation:landscape) and (max-height:500px) and (min-width:540px) {
+    .in-play #phaser-container {
+        grid-template-columns:1fr min(80dvh,46vw) 1fr;
+        grid-template-rows:auto minmax(0,1fr) auto minmax(52px,22dvh);
+        grid-template-areas:"score field bar" "aim field bar" "launch field special" "left field right";
+        gap:5px; padding:4px;
+    }
+    .in-play #control-panel { align-self:start; padding:0; }
+    #readout { align-self:start; padding:4px 0; }
+    #table-info { display:block; }
+    #play-controls { display:contents; }
+    #play-controls #left-control { grid-area:left; }
+    #play-controls #right-control { grid-area:right; }
+    #play-controls #launch-button { grid-area:launch; }
+    #play-controls #action-control { grid-area:special; align-self:end; }
+    #play-controls #nudge-button { grid-area:bar; align-self:end; }
+    #play-controls button { min-height:42px; }
+    #ball-info { min-height:0; overflow-y:auto; }
+    #feature-progress { font-size:11px; padding:2px; }
+    #launch-prompt { flex-direction:column; }
+    #aim { gap:3px; }
+    #aim button { min-width:42px; padding:0 3px; font-size:12px; }
+    #game-over h2,#game-over p { margin:4px; }
+}
+@media (max-height:500px) {
+    #game-over { padding-top:52px; }
+    #game-over button { margin-bottom:3px; }
+}
+@media (orientation:landscape) and (max-height:500px) and (min-width:540px) {
+    #game-over { padding:4px 26%; }
+}
