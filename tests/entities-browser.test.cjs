@@ -87,12 +87,30 @@ test('390px幅でチャージ発射のタッチ解除と取消を区別し、連
 });
 
 test('チャージフリッパーのタッチ取消は発射せず、通常の解除では振る',async t=>{
- const p=await open(t,{viewport:{width:390,height:844},hasTouch:true});await play(p,'lab-charge-swing');await p.click('#launch-button');
- const cdp=await p.context().newCDPSession(p),box=await p.locator('#left-control').boundingBox(),points=[{x:box.x+box.width/2,y:box.y+box.height/2,id:2}];
- await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points});await p.waitForFunction(()=>pinballGame.play.objects.find(o=>o.type==='flipper'&&o.isLeft).runtime.chargeLevel>.35);
- await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
- await p.waitForFunction(()=>{const f=pinballGame.play.objects.find(o=>o.type==='flipper'&&o.isLeft);return f.runtime.chargeLevel===0&&!f.isFlipping;});
- assert.equal(await p.evaluate(()=>pinballGame.play.objects.find(o=>o.type==='flipper'&&o.isLeft).runtime.flipperState),'ready');
- await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points});await p.waitForFunction(()=>pinballGame.play.objects.find(o=>o.type==='flipper'&&o.isLeft).runtime.chargeLevel>.3);
- await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await p.waitForFunction(()=>pinballGame.play.objects.find(o=>o.type==='flipper'&&o.isLeft).isFlipping);
+ const p=await open(t,{viewport:{width:390,height:844},hasTouch:true});
+ await play(p,'lab-charge-swing');
+ // Keep both gestures on the first ball even if software rendering or the
+ // browser protocol is slow. Only the simulation clock is stepped manually.
+ await p.evaluate(()=>pinballGame.game.loop.sleep());
+ const cdp=await p.context().newCDPSession(p);
+ const box=await p.locator('#left-control').boundingBox();
+ const points=[{x:box.x+box.width/2,y:box.y+box.height/2,id:2}];
+ const gesture=async (type,ticks)=>{
+     await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchStart'?points:[]});
+     return p.evaluate(n=>{
+         const game=pinballGame.play;
+         for(let i=0;i<n;i++)game.update(0,1000/60);
+         const f=game.objects.find(o=>o.type==='flipper'&&o.isLeft);
+         return {charge:f.runtime.chargeLevel,state:f.runtime.flipperState,up:f.isFlipping,balls:game.ballsLeft};
+     },ticks);
+ };
+ await p.click('#launch-button');
+ const first=await gesture('touchStart',20);
+ assert(first.charge>.35&&!first.up);
+ assert.deepEqual(await gesture('touchCancel',1),{charge:0,state:'ready',up:false,balls:3});
+ const second=await gesture('touchStart',20);
+ assert(second.charge>.3&&!second.up);
+ const released=await gesture('touchEnd',1);
+ assert(released.up&&released.state==='swing'&&released.balls===3);
+ await p.evaluate(()=>pinballGame.game.loop.wake());
 });
