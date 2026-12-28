@@ -132,17 +132,23 @@ test('台別BESTは再読込で残り、保存禁止環境でも遊べる', asyn
 test('390px幅で30台と操作ボタンが収まり、左右同時タッチとキャンセルを扱える', async t => {
     const p = await open(t, { viewport: { width: 390, height: 844 }, hasTouch: true });
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await play(p, 'crossfire'); await p.click('#launch-button');
-    for (const id of ['left-control', 'right-control', 'launch-button', 'nudge-button']) {
-        const box = await p.locator('#' + id).boundingBox();
+    await play(p, 'crossfire');
+    // Locate both controls before launch. Repeated browser round-trips with a live
+    // ball can take longer than its entire flight on a software renderer.
+    const cdp = await p.context().newCDPSession(p);
+    const controls = await p.evaluate(() => ['left-control','right-control','launch-button','nudge-button']
+        .map(id => document.getElementById(id).getBoundingClientRect().toJSON()));
+    for (const box of controls) {
         assert(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844);
     }
-    const cdp = await p.context().newCDPSession(p);
-    const left = await p.locator('#left-control').boundingBox(), right = await p.locator('#right-control').boundingBox();
-    const points = [{ x: left.x + left.width / 2, y: left.y + left.height / 2, id: 1 }, { x: right.x + right.width / 2, y: right.y + right.height / 2, id: 2 }];
+    const points = controls.slice(0,2).map((box,i) => ({
+        x:box.x + box.width/2, y:box.y + box.height/2, id:i+1
+    }));
+    await p.click('#launch-button');
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
     await p.waitForFunction(() => pinballGame.play.objects.filter(o => o.type === 'flipper').every(o => o.isFlipping));
-    assert.deepEqual(await p.evaluate(() => [pinballGame.touch.left.size, pinballGame.touch.right.size]), [1, 1]);
+    assert.deepEqual(await p.evaluate(() => [pinballGame.play.ballsLeft, pinballGame.play.waitingLaunch,
+        pinballGame.touch.left.size, pinballGame.touch.right.size]), [3, false, 1, 1]);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await p.waitForFunction(() => !pinballGame.touch.left.size && !pinballGame.touch.right.size);
     const box = await p.locator('canvas').boundingBox(); assert(Math.abs(box.width / box.height - .8) < .001);

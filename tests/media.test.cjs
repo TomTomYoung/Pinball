@@ -35,13 +35,13 @@ async function fixture(page){
     });
 }
 
-test('HTML単体に39画像と10音声が内包され、起動時に音を鳴らさない',async t=>{
+test('HTML単体に55画像と23音声が内包され、起動時に音を鳴らさない',async t=>{
     const p=await open(t);await fixture(p);
     const result=await p.evaluate(()=>({assets:Object.keys(pinballGame.media.assets).length,images:pinballGame.media.images.size,
         failures:pinballGame.media.failures,context:pinballGame.audio.context,skins:pinballGame.editor.skin.views.size,
         bodies:pinballGame.editor.matter.world.localWorld.bodies.length,
         skinned:[...pinballGame.editor.skin.views.values()].every(v=>v.skinned)}));
-    assert.deepEqual(result,{assets:49,images:39,failures:[],context:null,skins:8,bodies:7,skinned:true});
+    assert.deepEqual(result,{assets:78,images:55,failures:[],context:null,skins:8,bodies:7,skinned:true});
 });
 
 test('寸法・色の編集で同比率スキンとShapeを切り替え、物理・保存を保持する',async t=>{

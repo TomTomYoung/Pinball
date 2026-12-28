@@ -18,7 +18,12 @@ class PinballMedia {
     key(id) { return 'pinball:' + id; }
     install(scene) {
         for (const [id, image] of this.images) {
-            if (!scene.textures.exists(this.key(id))) scene.textures.addImage(this.key(id), image);
+            const key = this.key(id), asset = this.assets[id];
+            if (scene.textures.exists(key)) continue;
+            if (asset.ms) scene.textures.addSpriteSheet(key, image, {
+                frameWidth:asset.width, frameHeight:asset.height, endFrame:asset.ms.length - 1
+            });
+            else scene.textures.addImage(key, image);
         }
     }
     decorateUI() {
@@ -80,18 +85,31 @@ class PinballAudio {
         }
     }
     setMuted(value) { this.muted = !!value; this.updateVolumes(); }
-    cue(id, delay = 0) {
+    cue(id, delay = 0, level = 1, rate = 1, pan = 0) {
         if (!this.context || this.context.state !== 'running' || document.hidden || this.suspendedByPage || this.muted || this.sfxVolume === 0) return false;
         const buffer = this.buffers.get(id); if (!buffer) return false;
         const now = this.context.currentTime;
         // Shared impact budget suppresses rapid chatter while allowing the visual hit.
         const throttleKey = id.startsWith('wall-') ? 'wall-impact' : id;
-        const interval = id.startsWith('wall-') ? 0.045 : id === 'bumper' ? 0.055 : 0.025;
+        const interval = id.startsWith('wall-') ? .045 : id === 'se-spark' ? .2 :
+            id === 'se-kill' || id === 'se-blast' ? .09 : id.startsWith('se-') || id === 'bumper' ? .055 : .025;
         if (now - (this.lastPlayed.get(throttleKey) ?? -Infinity) < interval) return false;
         if ([...this.nodes].filter(n => n !== this.musicNode).length >= 8) return false;
         this.lastPlayed.set(throttleKey, now);
-        const node = this.context.createBufferSource(); node.buffer = buffer; node.connect(this.sfx);
-        this.track(node); node.start(now + delay);
+        const node = this.context.createBufferSource(); node.buffer = buffer;
+        node.playbackRate.value = rate;
+        let output = node;
+        if (level !== 1) {
+            const gain = this.context.createGain(); gain.gain.value = level;
+            output.connect(gain); output = gain;
+        }
+        if (pan && this.context.createStereoPanner) {
+            const panner = this.context.createStereoPanner(); panner.pan.value = pan;
+            output.connect(panner); output = panner;
+        }
+        output.connect(this.sfx);
+        this.track(node);
+        node.start(now + delay, (this.media.assets[id]?.onsetMs || 0) / 1000);
         this.history.push(id); if (this.history.length > 40) this.history.shift();
         return true;
     }
@@ -177,6 +195,10 @@ class SceneSkin {
     }
     attach(object) {
         const container = this.scene.add.container(0, 0);
+        if (object.type === 'ball' && !object.isBallPositionMarker) {
+            container.setDepth(88);
+            object.gameObject.setDepth(88);
+        }
         this.views.set(object, { container, signature: null, skinned: false, selection: null, cap: null, glow: null });
         this.refresh(object);
     }
@@ -240,18 +262,18 @@ class SceneSkin {
     }
     flash(object) {
         const view = this.views.get(object); if (!view) return;
-        view.flashUntil = this.scene.time.now + 100; this.syncView(object, view);
+        view.flashUntil = (this.scene.runtime?.time ?? 0) + .1; this.syncView(object, view);
     }
     syncView(object, view) {
         const go = object.gameObject; if (!go || !view.container.scene) return;
         view.container.setPosition(go.x, go.y).setRotation(object.type === 'ball' ? 0 : go.rotation).setAlpha(object.isBallPositionMarker ? .5 : 1);
         if (view.cap) {
-            const lit = object.collected || (view.flashUntil ?? 0) > this.scene.time.now;
+            const lit = object.collected || (view.flashUntil ?? 0) > (this.scene.runtime?.time ?? 0);
             view.cap.setTexture(this.media.key(lit ? 'bumper-lit' : 'bumper-normal')); view.glow.setVisible(lit);
         }
     }
     hit(x, y) {
-        if (!this.has('hit-00') || this.effects.length >= 12) return;
+        if (this.scene.app.reduceEffects || !this.has('hit-00') || this.effects.length >= 12) return;
         const image = this.image('hit-00', x, y, .5).setDepth(80);
         this.effects.push({ image, start: this.scene.time.now });
     }

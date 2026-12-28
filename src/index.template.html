@@ -185,6 +185,11 @@
         <header class="gallery-header"><div><div class="eyebrow">THIRTY TABLES / THREE BALLS</div>
             <h1>PINBALL ARCADE</h1><p>定番・仕掛け・アクション、各10台。好きな台から始めましょう。</p></div>
             <button id="gallery-edit-button" disabled>エディターを開く</button></header>
+        <nav id="fx-picks" aria-label="演出で台を選ぶ" hidden>
+            <button data-feature="action-spark" data-art="spark" style="--hue:#71e8ff"><span>23　連鎖電撃</span>サンダー・リンク</button>
+            <button data-feature="action-blast" data-art="blast" style="--hue:#ff9762"><span>22　範囲攻撃</span>ブラスト・チェーン</button>
+            <button data-feature="lab-prisms" data-art="shards" style="--hue:#86bcff"><span>16　分裂弾</span>プリズム・スプリット</button>
+        </nav>
         <div class="gallery-filters" role="group" aria-label="台の分類"><button data-filter="all" aria-pressed="true">すべて 30</button><button data-filter="classic" aria-pressed="false">定番 10</button><button data-filter="lab" aria-pressed="false">仕掛け 10</button><button data-filter="action" aria-pressed="false">アクション 10</button></div>
         <div class="gallery-search">
             <input type="search" id="find-table" aria-label="台を検索" placeholder="名前・仕掛けで検索" maxlength="80">
@@ -543,7 +548,11 @@
                 $('edit-button').addEventListener('click', () => this.stopGame());
                 $('audio-settings').addEventListener('toggle', () => this.fitToolbar());
                 $('reduce-effects').checked=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false;this.reduceEffects=$('reduce-effects').checked;
-                $('reduce-effects').addEventListener('change',()=>{this.reduceEffects=$('reduce-effects').checked;});
+                $('reduce-effects').addEventListener('change',()=>{this.reduceEffects=$('reduce-effects').checked;
+                    this.play?.feedback?.clear();
+                    this.play?.skin?.clearEffects();
+                    this.play?.runtime?.action?.effects?.splice(0);
+                });
                 $('mute-button').addEventListener('click', () => {
                     this.audio.setMuted(!this.audio.muted);
                     $('mute-button').setAttribute('aria-pressed', String(this.audio.muted));
@@ -677,7 +686,7 @@
                 this.game.scale.refresh();
             }
 
-            startTable(id) {
+            startTable(id, aim = 0) {
                 if (this.mode !== 'edit' && this.mode !== 'over') return;
                 const table = PINBALL_TABLES.find(table => table.id === id);
                 if (!table) return;
@@ -693,7 +702,7 @@
                 $('table-name').textContent = table.name;
                 this.editor.handlePointerUp();
                 this.setMode('starting');
-                const data = { layoutData: this.layoutData, tableId: table.id };
+                const data = { layoutData: this.layoutData, tableId: table.id, aim };
                 if (restarting) this.play.scene.restart(data);
                 else { this.editor.scene.sleep(); this.editor.scene.launch('GameScene', data); }
             }
@@ -1060,6 +1069,7 @@
                 this.app.setMode('edit');
                 if (this.app.arcade) {
                     this.app.arcade.render();
+                    PinballFeedback.picks(this.app);
                     $('gallery-edit-button').disabled = false;
                     this.app.openFromLink?.();
                 }
@@ -1337,7 +1347,7 @@
                 this.isPlaying = true;
                 this.table = PINBALL_TABLES.find(table => table.id === data.tableId) ?? null;
                 this.ballsLeft = this.table ? 3 : 1;
-                this.aim = 0;
+                this.aim = data.aim ?? 0;
                 this.elapsed = 0;
                 this.waitingLaunch = false;
                 this.hitBumpers = new Set();
@@ -1369,6 +1379,7 @@
                 this.ball = new Ball(this, marker?.x ?? this.board.width / 2, marker?.y ?? this.board.height / 3,
                     marker?.radius ?? 10, { ...(marker ?? {}), isBallPositionMarker: false });
                 this.objects.push(this.ball);this.balls.push(this.ball);
+                this.feedback = this.skin ? new PinballFeedback(this) : null;
                 this.runtime=new EntityRuntime(this);
                 this.spawn = { x: this.ball.x, y: this.ball.y };
                 this.bumperCount = this.objects.filter(o => o.type === 'bumper').length;
@@ -1385,6 +1396,7 @@
                 this.waitingLaunch = true;
                 this.elapsed = 0;
                 this.app.releaseControls?.();this.runtime?.resetRound();
+                this.feedback?.clear(); this.skin?.clearEffects();
                 this.ball.setPosition(this.spawn.x, this.spawn.y);
                 this.ball.setVelocity(0, 0);
                 this.matter.body.setAngularVelocity(this.ball.gameObject.body, 0);
@@ -1404,7 +1416,7 @@
                 const horizontal = this.aim < 0 ? left : this.aim > 0 ? right : this.table.launch.x;
                 this.ball.setVelocity(horizontal, this.table.launch.y);
                 this.matter.world.resume();
-                this.app.audio?.cue('game-start');
+                this.feedback?.fire('launch', this.spawn, {angle:Math.atan2(this.table.launch.y, horizontal)});
                 $('phaser-stage').focus?.({ preventScroll: true });
                 this.app.updateRound?.(this);
             }
@@ -1450,6 +1462,7 @@
                 // Also process externally placed balls when stepping a scene by hand.
                 if (delta === 0) this.checkDrain();
                 this.runtime?.draw();
+                this.feedback?.draw();
                 if (!this.table || this.waitingLaunch || this.isGameOver) return;
                 const remaining = Math.ceil((this.nextNudgeAt - this.runtime.time - 1e-8) * 10);
                 const nudge = $('nudge-button');
@@ -1484,14 +1497,15 @@
                     if(!balls.length)continue;
                     for(const ball of balls){const object=ball===a?b:a;
                         if(object.type==='bumper'){
-                            this.addScore(object.score);object.flash();
+                            this.addScore(object.score);
+                            object.flash();
+                            this.feedback?.bumper(object, this.hitBumpers.has(object));
                             if(this.table){this.hitBumpers.add(object);object.collected=true;
-                                if(!this.sweepAwarded&&this.hitBumpers.size===this.bumperCount){this.sweepAwarded=true;this.addScore(1000);}this.app.updateRound?.(this);}
+                                if(!this.sweepAwarded&&this.hitBumpers.size===this.bumperCount){this.sweepAwarded=true;this.addScore(1000);this.feedback?.award('全点灯  +1,000');}this.app.updateRound?.(this);}
                         }else if(object.type==='flipper'&&object.isFlipping)this.addScore(10);
                     }
-                    if(a.type==='bumper'||b.type==='bumper')this.app.audio?.cue('bumper');
-                    else {const av=pair.bodyA.velocity,bv=pair.bodyB.velocity;this.app.audio?.cue(Math.hypot(av.x-bv.x,av.y-bv.y)>=5?'wall-hard':'wall-soft');}
-                    const point=pair.collision?.supports?.[0]??balls[0].gameObject;this.skin?.hit(point.x,point.y);
+                    const ball = balls[0];
+                    this.feedback?.contact(ball, ball === a ? b : a, pair);
                 }
             }
             addScore(points) {
@@ -1499,7 +1513,10 @@
                 this.score += points;
                 this.scoreText.setText(`Score: ${this.score}`);
                 this.app.setScore?.(this.score);
-                if (this.table && this.score >= this.table.target) this.targetAwarded = true;
+                if (this.table && !this.targetAwarded && this.score >= this.table.target) {
+                    this.targetAwarded = true;
+                    this.feedback?.award('目標達成');
+                }
                 this.app.updateRound?.(this);
             }
             gameOver(reason='') {
@@ -1510,6 +1527,7 @@
                 this.input.keyboard.resetKeys();
                 this.input.keyboard.enabled = false;
                 this.skin?.clearEffects();
+                this.feedback?.clear();
                 this.app.audio?.endGame();
                 this.app.updateRound?.(this);
                 this.app.showGameOver(this.score);if(reason)$('round-result').textContent=reason+'。 '+$('round-result').textContent;
@@ -1518,6 +1536,7 @@
                 this.matter.world?.off('beforeupdate', this.beforePhysicsStep, this);
                 this.matter.world?.off('collisionstart', this.handleCollision, this);
                 this.matter.world?.off('afterupdate',this.afterPhysicsStep,this);this.runtime?.shutdown();this.runtime=null;
+                this.feedback?.destroy(); this.feedback=null;
                 this.objects.forEach(object => object.destroy());
                 this.objects = []; this.ball = null;this.balls=[]; this.isPlaying = false;
                 this.skin?.destroy(); this.skin = null;

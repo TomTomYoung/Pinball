@@ -1,0 +1,102 @@
+{
+  "format": "aimusic-nodes",
+  "version": 1,
+  "title": "全点灯・きらめき",
+  "tempo": 112,
+  "beats": 4,
+  "bars": 4,
+  "seed": 23,
+  "root": 60,
+  "scale": "major",
+  "loop": false,
+  "nodes": [
+    {
+      "type": "output",
+      "id": "out",
+      "x": 460,
+      "y": 0,
+      "values": {
+        "level": 1
+      },
+      "inputs": {
+        "sound": "sum"
+      },
+      "title": ""
+    },
+    {
+      "type": "osc",
+      "id": "s0",
+      "x": 0,
+      "y": -174,
+      "values": {
+        "wave": "sine",
+        "start": 580,
+        "end": 1175,
+        "seconds": 0.47,
+        "curve": 0.52,
+        "attack": 0.001,
+        "release": 0.06,
+        "decay": 3,
+        "gain": 0.52
+      },
+      "inputs": {},
+      "title": ""
+    },
+    {
+      "type": "osc",
+      "id": "s1",
+      "x": 0,
+      "y": 0,
+      "values": {
+        "wave": "sine",
+        "start": 1160,
+        "end": 2350,
+        "seconds": 0.455,
+        "curve": 0.52,
+        "attack": 0.001,
+        "release": 0.06,
+        "decay": 3,
+        "gain": 0.28
+      },
+      "inputs": {},
+      "title": ""
+    },
+    {
+      "type": "osc",
+      "id": "s2",
+      "x": 0,
+      "y": 174,
+      "values": {
+        "wave": "metal",
+        "start": 963,
+        "end": 2090,
+        "seconds": 0.295,
+        "curve": 0.52,
+        "attack": 0.001,
+        "release": 0.06,
+        "decay": 4,
+        "gain": 0.17
+      },
+      "inputs": {},
+      "title": ""
+    },
+    {
+      "type": "mix",
+      "id": "sum",
+      "x": 230,
+      "y": 0,
+      "values": {
+        "aGain": 1,
+        "bGain": 1,
+        "cGain": 1,
+        "dGain": 1
+      },
+      "inputs": {
+        "a": "s0",
+        "b": "s1",
+        "c": "s2"
+      },
+      "title": ""
+    }
+  ]
+}

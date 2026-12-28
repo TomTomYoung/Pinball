@@ -260,14 +260,24 @@ class EntityRuntime {
         const direction=w.direction+this.angle(exit),p=this.safePoint(exit,ball,direction,w.offset);
         ball.runtime.warpUntil=this.time+w.cooldown;if(!p)return;
         const speed=w.preserveSpeed?Math.max(240,Math.hypot(...this.velocity(ball))):650;
-        ball.gameObject.setPosition(p.x,p.y);this.setVelocity(ball,this.vectorAt(direction,Math.min(1200,speed)));this.scene.skin?.hit(p.x,p.y);
+        this.teleport(ball,p);
+        this.setVelocity(ball,this.vectorAt(direction,Math.min(1200,speed)));
+    }
+    teleport(ball,p) {
+        this.scene.feedback?.fire('warp',this.position(ball));
+        this.action.trails.delete(ball);
+        ball.gameObject.setPosition(p.x,p.y);
+        this.scene.feedback?.fire('warp',p,{silent:true,angle:Math.PI});
     }
     capture(source,ball) {
         const r=source.runtime,c=source.entity?.components?.capture??{capacity:1};
         if(!r?.active||!ball.runtime?.active||ball.runtime.heldBy||r.held.length>=c.capacity)return false;
         r.held.push(ball);ball.runtime.heldBy=source;ball.runtime.heldAt=this.time;
         ball.runtime.savedMask=this.body(ball).collisionFilter.mask;this.body(ball).collisionFilter.mask=0;
-        this.scene.matter.body.setStatic(this.body(ball),true);this.positionHeld(ball);this.emit(source,'capture',ball,{});return true;
+        this.scene.matter.body.setStatic(this.body(ball),true);this.positionHeld(ball);
+        this.action.trails.delete(ball);
+        this.scene.feedback?.fire('catch',this.position(source));
+        this.emit(source,'capture',ball,{});return true;
     }
     positionHeld(ball) {
         const holder=ball.runtime.heldBy;if(!holder?.runtime?.active){this.release(holder,ball);return;}
@@ -283,7 +293,8 @@ class EntityRuntime {
         r.held=r.held.filter(b=>b!==ball);ball.runtime.heldBy=null;ball.runtime.captureUntil=this.time+.8;
         this.scene.matter.body.setStatic(this.body(ball),false);this.body(ball).collisionFilter.mask=ball.runtime.savedMask??0xffffffff;this.applyPhysics(ball);
         ball.gameObject.setPosition(p.x,p.y);const q=r.charge/(source.entity?.components?.charge?.maximum??100),v=this.vectorAt(angle,Math.min(1200,c.speed+c.chargeBoost*q)),carrier=this.velocity(source);
-        this.setVelocity(ball,[v[0]+carrier[0],v[1]+carrier[1]]);this.emit(source,'release',ball,{});if(!r.held.length)r.charge=0;return true;
+        this.setVelocity(ball,[v[0]+carrier[0],v[1]+carrier[1]]);this.scene.feedback?.fire('launch',p,{angle:angle*Math.PI/180,rate:1+q*.25});
+        this.emit(source,'release',ball,{});if(!r.held.length)r.charge=0;return true;
     }
     charge(o,amount) {
         const r=o.runtime,c=o.entity?.components?.charge;if(!r||!c||!Number.isFinite(amount))return;
@@ -291,7 +302,9 @@ class EntityRuntime {
     }
     absorb(source,ball) {
         if(!source.runtime.active||!ball.runtime.active)return;const c=source.entity.components.absorber;
-        this.charge(source,c.gain);this.scene.addScore(50);this.destroy(ball);
+        this.charge(source,c.gain);
+        this.scene.feedback?.fire('catch',this.position(source));
+        this.scene.addScore(50);this.destroy(ball);
         if(source.runtime.charge>=c.cost&&this.liveBalls().length<EntityRuntime.MAX_BALLS){
             source.runtime.charge-=c.cost;this.pendingBursts.push({due:this.time+c.delay,source,config:c});
         }
@@ -314,11 +327,21 @@ class EntityRuntime {
             this.scene.objects.push(ball);this.scene.balls.push(ball);const r=this.register(ball,(parent?.runtime.generation??0)+1);if(parent?.runtime){r.ballKind=parent.runtime.ballKind;r.kindUntil=parent.runtime.kindUntil;r.originalColor=parent.runtime.originalColor;if(parent.runtime.grownUntil){r.originalRadius=parent.runtime.originalRadius;r.originalMass=parent.runtime.originalMass;r.grownUntil=parent.runtime.grownUntil;}}r.warpUntil=this.time+.25;r.captureUntil=this.time+.2;
             this.setVelocity(ball,this.vectorAt(direction,Math.min(1200,Math.max(60,speed))));this.emit(ball,'spawn',null,{});created++;
         }
+        if(created)this.scene.feedback?.fire('split',this.position(source));
         return created;
     }
     damage(o,amount,source,channel) {
         const r=o.runtime,c=o.entity?.components?.health;if(!r?.active||!c||!Number.isFinite(amount)||!this.action.canDamage(o,source,channel))return;
-        r.health=Math.max(0,r.health-Math.max(0,amount-c.armor));if(r.health===0){this.scene.addScore(c.score);this.destroy(o,source);}
+        const before=r.health;
+        r.health=Math.max(0,r.health-Math.max(0,amount-c.armor));
+        const {x,y}=this.position(o);
+        if(r.health===0){
+            this.scene.addScore(c.score);
+            if(c.score)this.scene.feedback?.caption('+'+c.score,{x,y:y-(o.radius??o.height/2)-26});
+            this.destroy(o,source);
+        }else if(channel==null && (source?.type!=='ball'||this.action.kind(source)==='normal')){
+            this.scene.feedback?.fire(r.health===before?'guard':'heavy',{x,y},{size:102});
+        }
     }
     destroy(o,source=null,quiet=false) {
         const r=o?.runtime;if(!r?.active)return;
@@ -326,7 +349,6 @@ class EntityRuntime {
         for(const held of [...r.held]){if(!this.release(o,held)){held.runtime.heldBy=null;this.destroy(held);}}
         if(r.heldBy)r.heldBy.runtime.held=r.heldBy.runtime.held.filter(b=>b!==o);
         r.heldBy=null;r.active=false;r.graphics?.destroy();r.label?.destroy();r.graphics=r.label=null;
-        this.scene.skin?.hit(this.position(o).x,this.position(o).y);
         if(o===this.scene.ball){this.body(o).collisionFilter.mask=0;o.gameObject.setVisible(false);this.scene.skin?.views.get(o)?.container.setVisible(false);return;}
         this.body(o).collisionFilter.mask=0;
         this.removals.push(()=>{for(const state of this.records.values())for(const key of state.zones.keys())if(key.endsWith(':'+r.uid))state.zones.delete(key);this.records.delete(o);this.byId.delete(r.id);this.scene.objects=this.scene.objects.filter(item=>item!==o);this.scene.balls=this.scene.balls.filter(item=>item!==o);o.destroy();});
@@ -362,7 +384,7 @@ class EntityRuntime {
             case 'destroy':this.destroy(target,self);break;
             case 'capture':if(target.type==='ball')this.capture(self,target);break;
             case 'release':if(target.type==='ball')this.release(r.heldBy,target);else this.releaseAll(target);break;
-            case 'teleport':{const dest=this.byId.get(e.destination??self.entity?.links?.exit);if(dest&&target.type==='ball'&&this.time>=r.warpUntil){const p=this.safePoint(dest,target,number(e.angle,-90));if(p){target.gameObject.setPosition(p.x,p.y);r.warpUntil=this.time+.6;}}break;}
+            case 'teleport':{const dest=this.byId.get(e.destination??self.entity?.links?.exit);if(dest&&target.type==='ball'&&this.time>=r.warpUntil){const p=this.safePoint(dest,target,number(e.angle,-90));if(p){this.teleport(target,p);r.warpUntil=this.time+.6;}}break;}
             case 'split':if(target.type==='ball'&&r.generation<3)this.split(target,{count:number(e.count,3),spread:number(e.spread,45),speed:number(e.speed,600),consumeParent:e.consume??true},self);break;
             case 'fire':{const cost=Math.max(0,number(e.cost)),resource=e.resource??'charge',balance=resource==='charge'?r.charge:number(r.vars[resource]);if(balance<cost)break;
                 const made=this.spawnFan(target,number(e.count,1),number(e.speed,600),number(e.angle,-90),number(e.spread,30));if(made){if(resource==='charge')r.charge-=cost;else r.vars[resource]=balance-cost;}break;}

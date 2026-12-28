@@ -8,7 +8,11 @@ class ActionRuntime {
     }
     kind(ball){return ball?.runtime?.ballKind??'normal';}
     color(kind){return {normal:0xd8f4ff,power:0xffbd68,blast:0xff6579,spark:0x73eaff,pierce:0xc3a1ff}[kind]??0xffffff;}
-    emit(kind,x,y,color=0xffc175,size=50,points=[]){if(this.effects.length>=80)this.effects.shift();this.effects.push({kind,x,y,color,size,points,born:this.rt.time,duration:kind==='lightning'?.24:kind==='spawn'?.7:.5});}
+    emit(kind,x,y,color=0xffc175,size=50,points=[],angle=0){
+        if(this.effects.length>=80)this.effects.shift();
+        const presented=this.scene.feedback?.action(kind,{x,y},size,points,angle);
+        this.effects.push({kind,x,y,color,size,points,presented,born:this.rt.time,duration:kind==='lightning'?.24:kind==='spawn'?.7:.5});
+    }
     attackScale(ball){const c=ball.entity?.components?.projectile;return (this.kind(ball)==='power'?2.6:this.kind(ball)==='pierce'?1.5:1)*(c?.power??1);}
     canDamage(target,source,channel){const e=target?.entity?.components?.enemy;if(!e)return true;const method=channel??(source?.type==='ball'?'ball':source?.type==='flipper'?'flipper':'environment');return e.hurtBy==='both'?['ball','flipper'].includes(method):e.hurtBy===method;}
     resizeBall(ball,radius){const rt=this.rt,r=ball.runtime,b=rt.body(ball);if(!r?.active||!b||r.heldBy)return false;radius=Math.max(.5,Math.min(Math.max(60,r.originalRadius),radius));const p={...rt.position(ball)};
@@ -35,7 +39,7 @@ class ActionRuntime {
     contact(a,b,pair,event){const rt=this.rt,c=a.entity?.components??{},ar=a.runtime,br=b.runtime;
         if(b.type==='ball'){
             if(c.upgrade&&rt.time>=(br.upgradeAt??0)){br.upgradeAt=rt.time+.4;rt.enqueue(()=>this.upgrade(b,c.upgrade));}
-            if(c.spring&&rt.time>=(ar.springAt??0)){ar.springAt=rt.time+c.spring.cooldown;pair.isSensor=true;const s=c.spring;ar.springX=Math.min(s.stroke,8+event.relativeSpeed*.035);ar.springV=0;const speed=Math.min(1250,s.boost+ar.springX*5);rt.enqueue(()=>{if(br.active&&!br.heldBy){rt.setVelocity(b,rt.vectorAt(s.direction+rt.angle(a),speed));this.emit('burst',a.gameObject.x,a.gameObject.y,0x86ffc2,85);}});}
+            if(c.spring&&rt.time>=(ar.springAt??0)){ar.springAt=rt.time+c.spring.cooldown;pair.isSensor=true;const s=c.spring;ar.springX=Math.min(s.stroke,8+event.relativeSpeed*.035);ar.springV=0;const speed=Math.min(1250,s.boost+ar.springX*5);rt.enqueue(()=>{if(br.active&&!br.heldBy){rt.setVelocity(b,rt.vectorAt(s.direction+rt.angle(a),speed));this.emit('spring',a.gameObject.x,a.gameObject.y,0x86ffc2,85);}});}
             if(c.enemy?.behavior==='counter'&&rt.time>=(ar.counterAt??0)){ar.counterAt=rt.time+c.enemy.interval;pair.isSensor=true;rt.enqueue(()=>{if(!br.active||br.heldBy)return;const angle=45+(rt.random()*90);rt.setVelocity(b,rt.vectorAt(angle,c.enemy.strength));this.emit('burst',rt.position(a).x,rt.position(a).y,0xff576d,115);});}
             if(c.health&&!a.isBoundary&&a.type!=='flipper'){
                 const kind=this.kind(b),can=this.canDamage(a,b,'ball');
@@ -45,13 +49,16 @@ class ActionRuntime {
             }
         }
     }
-    projectileHit(ball,hit,kind){const rt=this.rt;if(!ball.runtime?.active)return;const p={...rt.position(hit)},c=this.color(kind);this.emit(kind==='blast'?'blast':'burst',p.x,p.y,c,kind==='blast'?155:65);
+    projectileHit(ball,hit,kind){const rt=this.rt;if(!ball.runtime?.active)return;const p={...rt.position(hit)},c=this.color(kind);if(kind!=='spark'){
+            const [vx,vy]=rt.velocity(ball);
+            this.emit(kind==='blast'?'blast':kind==='pierce'?'bore':'burst',p.x,p.y,c,kind==='blast'?155:65,[],Math.atan2(vy,vx));
+        }
         if(kind==='power'){const body=rt.body(hit);if(body&&!body.isStatic){const v=rt.velocity(ball);rt.setVelocity(hit,[v[0]*.7,v[1]*.7]);}}
         const targets=[...rt.records.keys()].filter(o=>o!==hit&&o!==ball&&o.runtime.active&&!o.isBoundary&&o.type!=='flipper'&&o.entity?.components?.health&&this.canDamage(o,ball,'ball'));
         if(kind==='blast')for(const o of targets){const d=Math.hypot(rt.position(o).x-p.x,rt.position(o).y-p.y);if(d<=155){rt.damage(o,18,ball,'ball');const body=rt.body(o);if(body&&!body.isStatic){const v=[rt.position(o).x-p.x,rt.position(o).y-p.y],length=Math.hypot(...v)||1;rt.setVelocity(o,v.map(x=>x/length*500));}}}
         if(kind==='spark'){const points=[[p.x,p.y]],remaining=new Set(targets);let current=p;for(let i=0;i<4;i++){const candidate=[...remaining].sort((a,b)=>Math.hypot(rt.position(a).x-current.x,rt.position(a).y-current.y)-Math.hypot(rt.position(b).x-current.x,rt.position(b).y-current.y))[0];if(!candidate||Math.hypot(rt.position(candidate).x-current.x,rt.position(candidate).y-current.y)>180)break;current={...rt.position(candidate)};points.push([current.x,current.y]);remaining.delete(candidate);rt.damage(candidate,12,ball,'ball');}this.emit('lightning',p.x,p.y,c,80,points);}
     }
-    flipperHit(flipper,ball){if(!flipper.isFlipping)return;const rt=this.rt,r=ball.runtime;this.emit('burst',rt.position(ball).x,rt.position(ball).y,this.color(this.kind(ball)),50+50*(flipper.runtime.releasedCharge??0));
+    flipperHit(flipper,ball){if(!flipper.isFlipping)return;const rt=this.rt,r=ball.runtime;this.emit('paddle',rt.position(ball).x,rt.position(ball).y,this.color(this.kind(ball)),50+50*(flipper.runtime.releasedCharge??0));
         if(this.kind(ball)!=='normal')rt.enqueue(()=>{if(!r.active||r.heldBy)return;const speed=Math.min(1250,Math.max(900,Math.hypot(...rt.velocity(ball))*1.1));rt.setVelocity(ball,rt.vectorAt(flipper.isLeft?-65:-115,speed));});
     }
     enemyAct(o){const rt=this.rt,e=o.entity?.components?.enemy;if(!o.runtime.active||!e)return;const p=rt.position(o);
@@ -75,17 +82,27 @@ class ActionRuntime {
         for(const ball of rt.liveBalls()){if(ball.runtime.heldBy)continue;const p=rt.position(ball),trail=this.trails.get(ball)??[];trail.push([p.x,p.y,rt.time]);while(trail.length>16||trail.length&&rt.time-trail[0][2]>.25)trail.shift();this.trails.set(ball,trail);}
         for(const ball of this.trails.keys())if(!ball.runtime.active||!ball.gameObject)this.trails.delete(ball);
     }
-    destroyed(o,quiet){if(!quiet){const p=this.rt.position(o);this.emit(o.entity?.components?.enemy?'blast':'burst',p.x,p.y,parseInt(o.color.slice(1),16),o.entity?.components?.enemy?95:55);}this.trails.delete(o);this.pending=this.pending.filter(x=>x.source!==o);}
+    destroyed(o,quiet){if(!quiet&&o.type!=='ball'){const p=this.rt.position(o);this.emit(o.entity?.components?.enemy?'kill':'shards',p.x,p.y,parseInt(o.color.slice(1),16),o.entity?.components?.enemy?95:55);}this.trails.delete(o);this.pending=this.pending.filter(x=>x.source!==o);}
     resetRound(){this.pending=[];this.effects=[];this.trails.clear();const rt=this.rt;for(const[o,r]of [...rt.records])if(r.generated)rt.destroy(o,null,true);rt.flush();const ball=this.scene.ball;if(ball?.runtime){this.resizeBall(ball,ball.runtime.originalRadius);ball.runtime.ballKind=ball.entity?.components?.projectile?.kind??'normal';ball.runtime.kindUntil=ball.runtime.grownUntil=0;ball.color=ball.runtime.originalColor;ball.gameObject.setFillStyle(parseInt(ball.color.slice(1),16));this.scene.skin?.refresh(ball);}for(const r of rt.records.values()){r.nextSpawn=rt.time+.5;r.springX=0;r.springV=0;}}
     draw(){const g=this.graphics;if(!g)return;const rt=this.rt,t=rt.time;g.clear();this.effects=this.effects.filter(e=>t-e.born<e.duration);if(this.scene.isGameOver)return;const reduced=!!this.scene.app.reduceEffects;
-        if(!reduced)for(const[b,trail]of this.trails){if(!b.runtime.active||b.runtime.heldBy)continue;const color=this.color(this.kind(b));for(let i=1;i<trail.length;i++){g.lineStyle(Math.max(1,b.radius*.65*i/trail.length),color,.5*i/trail.length);g.lineBetween(trail[i-1][0],trail[i-1][1],trail[i][0],trail[i][1]);}}
+        if(!reduced)for(const[b,trail]of this.trails){
+            if(!b.runtime.active||b.runtime.heldBy)continue;
+            const color=this.kind(b)==='normal'?(this.scene.feedback?.accent??0xd8f4ff):this.color(this.kind(b));
+            for(let i=1;i<trail.length;i++){
+                const [x,y]=trail[i-1],[u,v]=trail[i],q=i/trail.length;
+                if(Math.hypot(x-u,y-v)<.6)continue;
+                g.lineStyle(b.radius*1.55*q,color,.15*q).lineBetween(x,y,u,v);
+                g.lineStyle(b.radius*.72*q,color,.72*q).lineBetween(x,y,u,v);
+                if(q>.45)g.lineStyle(b.radius*.26*q,0xffffff,.72*q).lineBetween(x,y,u,v);
+            }
+        }
         for(const item of this.pending){const q=Math.max(0,Math.min(1,(t-item.start)/(item.due-item.start)));g.lineStyle(2,0xffe39f,.4+.5*q);g.strokeCircle(item.x,item.y,40-15*q);g.lineBetween(item.x-15,item.y,item.x+15,item.y);g.lineBetween(item.x,item.y-15,item.x,item.y+15);}
         for(const[o,r]of rt.records){if(!r.active)continue;const p=rt.position(o),c=o.entity?.components??{};
             if(c.breachZone){g.lineStyle(3,0xff3c67,.6+.3*Math.sin(t*5));const angle=rt.angle(o)*Math.PI/180,points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>({x:p.x+x*o.width/2*Math.cos(angle)-y*o.height/2*Math.sin(angle),y:p.y+x*o.width/2*Math.sin(angle)+y*o.height/2*Math.cos(angle)}));for(let i=0;i<4;i++){const a=points[i],b=points[(i+1)%4];g.lineBetween(a.x,a.y,b.x,b.y);}}
             if(c.spring||c.piston){const s=c.spring??c.piston,d=rt.vectorAt(s.direction+r.base.angle,1),base={x:r.base.x-d[0]*60,y:r.base.y-d[1]*60};g.lineStyle(3,parseInt(o.color.slice(1),16),.8);let prev=base;for(let i=1;i<=10;i++){const f=i/10,wiggle=i===10?0:(i%2?8:-8),next={x:base.x+(p.x-base.x)*f-d[1]*wiggle,y:base.y+(p.y-base.y)*f+d[0]*wiggle};g.lineBetween(prev.x,prev.y,next.x,next.y);prev=next;}}
             if(c.enemy){const armed=c.enemy.behavior==='counter'&&t>=(r.counterAt??0),rad=(o.radius??30)+6;g.lineStyle(armed?3:1,armed?0xff4e67:0xffffff,.7);g.strokeCircle(p.x,p.y,rad);}
         }
-        for(const e of this.effects.slice(reduced?-12:-80)){const q=(t-e.born)/e.duration,alpha=1-q,r=e.size*(.2+.8*q);g.lineStyle(reduced?2:3,e.color,alpha);g.strokeCircle(e.x,e.y,r);if(reduced)continue;
+        for(const e of this.effects.slice(reduced?-12:-80)){if(e.presented)continue;const q=(t-e.born)/e.duration,alpha=1-q,r=e.size*(.2+.8*q);g.lineStyle(reduced?2:3,e.color,alpha);g.strokeCircle(e.x,e.y,r);if(reduced)continue;
             if(e.kind==='lightning'){g.lineStyle(4,e.color,alpha);for(let i=1;i<e.points.length;i++){const a=e.points[i-1],b=e.points[i],mx=(a[0]+b[0])/2+12*Math.sin(i*9),my=(a[1]+b[1])/2+10*Math.cos(i*5);g.lineBetween(a[0],a[1],mx,my);g.lineBetween(mx,my,b[0],b[1]);}}
             else {if(e.kind==='blast'){g.lineStyle(8,e.color,.25*alpha);g.strokeCircle(e.x,e.y,r*.65);}for(let i=0;i<12;i++){const a=i*Math.PI/6+e.born,v={x:Math.cos(a),y:Math.sin(a)};g.lineStyle(2+(i%3),e.color,alpha);g.lineBetween(e.x+v.x*r*.55,e.y+v.y*r*.55,e.x+v.x*r,e.y+v.y*r);}}
         }

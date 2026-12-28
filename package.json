@@ -9,6 +9,7 @@
     "test:media": "node --test tests/media.test.cjs",
     "test:arcade": "node --test tests/arcade.test.cjs",
     "test:entities": "node --test tests/entities-browser.test.cjs",
+    "test:feedback": "node --test tests/feedback.test.cjs",
     "test:action": "node --test tests/action-browser.test.cjs"
   },
   "devDependencies": {

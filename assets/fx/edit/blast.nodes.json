@@ -1,0 +1,102 @@
+{
+  "format": "aimusic-nodes",
+  "version": 1,
+  "title": "爆裂・圧力波",
+  "tempo": 112,
+  "beats": 4,
+  "bars": 4,
+  "seed": 23,
+  "root": 60,
+  "scale": "major",
+  "loop": false,
+  "nodes": [
+    {
+      "type": "output",
+      "id": "out",
+      "x": 460,
+      "y": 0,
+      "values": {
+        "level": 1
+      },
+      "inputs": {
+        "sound": "sum"
+      },
+      "title": ""
+    },
+    {
+      "type": "osc",
+      "id": "s0",
+      "x": 0,
+      "y": -174,
+      "values": {
+        "wave": "noise",
+        "start": 3100,
+        "end": 127,
+        "seconds": 0.52,
+        "curve": 0.52,
+        "attack": 0.001,
+        "release": 0.06,
+        "decay": 5,
+        "gain": 0.8
+      },
+      "inputs": {},
+      "title": ""
+    },
+    {
+      "type": "osc",
+      "id": "s1",
+      "x": 0,
+      "y": 0,
+      "values": {
+        "wave": "sine",
+        "start": 170,
+        "end": 35,
+        "seconds": 0.42,
+        "curve": 0.52,
+        "attack": 0.001,
+        "release": 0.06,
+        "decay": 4,
+        "gain": 0.94
+      },
+      "inputs": {},
+      "title": ""
+    },
+    {
+      "type": "osc",
+      "id": "s2",
+      "x": 0,
+      "y": 174,
+      "values": {
+        "wave": "noise",
+        "start": 420,
+        "end": 85,
+        "seconds": 0.58,
+        "curve": 0.52,
+        "attack": 0.001,
+        "release": 0.06,
+        "decay": 5,
+        "gain": 0.9
+      },
+      "inputs": {},
+      "title": ""
+    },
+    {
+      "type": "mix",
+      "id": "sum",
+      "x": 230,
+      "y": 0,
+      "values": {
+        "aGain": 1,
+        "bGain": 1,
+        "cGain": 1,
+        "dGain": 1
+      },
+      "inputs": {
+        "a": "s0",
+        "b": "s1",
+        "c": "s2"
+      },
+      "title": ""
+    }
+  ]
+}
