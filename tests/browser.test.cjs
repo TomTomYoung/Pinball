@@ -77,13 +77,24 @@ test('実シーンの再プレイ4回と編集復帰、キーボード左右操�
         });
         assert.deepEqual(state, { score: 0, label: 'Score: 0', count: 8, events: 1, editorVisible: false, radius: 12 });
         if (i === 0) {
-            await page.evaluate(() => pinballGame.play.matter.world.resume());
-            await page.keyboard.down('z');
-            await page.waitForFunction(() => pinballGame.play.objects.find(o => o.type === 'flipper' && o.isLeft).gameObject.angle < -30);
-            await page.keyboard.up('z');
-            await page.keyboard.down('/');
-            await page.waitForFunction(() => pinballGame.play.objects.find(o => o.type === 'flipper' && !o.isLeft).gameObject.angle > 30);
-            await page.keyboard.up('/');
+            // Keep the ball on the table while the browser dispatches each
+            // real key event. Advance the same six physics ticks for both arms.
+            const swing = async (key, binding, left) => {
+                await page.keyboard.down(key);
+                await page.waitForFunction(name => pinballGame.play.keys[name].isDown, binding);
+                const angle = await page.evaluate(left => {
+                    const g = pinballGame.play;
+                    g.matter.world.resume();
+                    for (let i = 0; i < 6; i++) g.update(0, 1000 / 60);
+                    g.matter.world.pause();
+                    return g.objects.find(o => o.type === 'flipper' && o.isLeft === left).gameObject.angle;
+                }, left);
+                await page.keyboard.up(key);
+                await page.waitForFunction(name => !pinballGame.play.keys[name].isDown, binding);
+                return angle;
+            };
+            assert(await swing('z', 'z', true) < -30);
+            assert(await swing('/', 'slash', false) > 30);
         }
         // キー操作中の実衝突による正当な得点を含め、終了後の50点だけが拒否されることを検証する。
         const expected = await page.evaluate(() => { const g = pinballGame.play; g.matter.world.pause(); const total=g.score+70; g.addScore(70); g.ball.gameObject.setPosition(400, 1200); g.update(); g.addScore(50); return total; });
