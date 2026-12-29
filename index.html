@@ -737,6 +737,281 @@ class SceneSkin {
 }
 
 
+// All positions are board pixels. The display reads the fixed-step clock, even
+// for camera movement. It never consumes the table's seeded random sequence.
+class ImpactStage {
+    // [light, reach, particle count, camera recoil, seconds]
+    static style = {
+        launch:  ['gold',140,24,2,.36],
+        rail:    ['ice',68,8,0,.22],
+        paddle:  ['ice',179,31,4,.36],
+        spring:  ['mint',137,20,2,.35],
+        bell:    ['gold',161,26,3,.42],
+        heavy:   ['red',111,17,2,.33],
+        guard:   ['ice',90,10,0,.28],
+        bore:    ['violet',144,19,2,.31],
+        shards:  ['ice',104,16,1,.43],
+        kill:    ['red',151,25,3,.46],
+        spark:   ['blue',192,30,5,.47],
+        link:    ['ice',104,11,0,.32],
+        blast:   ['red',265,56,7,.63],
+        split:   ['violet',193,32,4,.54],
+        upgrade: ['violet',108,13,0,.34],
+        gold:    ['gold',177,34,4,.71],
+        catch:   ['mint',75,8,0,.29],
+        warp:    ['mint',134,18,1,.48],
+        spawn:   ['mint',77,7,0,.34]
+    };
+    static colors = {
+        blue:0x337bff, ice:0x38dcff, red:0xff481e, gold:0xffb21b,
+        mint:0x23ffad, violet:0xb864ff, white:0xfff1bc
+    };
+    constructor(fx) {
+        this.fx=fx;
+        this.scene=fx.scene;
+        this.floor=this.scene.add.graphics().setDepth(-1);
+        this.ink=this.scene.add.graphics().setDepth(66);
+        this.hot=this.scene.add.graphics().setDepth(74).setBlendMode(Phaser.BlendModes.ADD);
+        this.plate=this.scene.add.graphics().setDepth(81);
+        this.flippers=this.scene.objects.filter(o=>o.type==='flipper');
+        this.lights=[];
+        this.makeAtlas();
+        this.clear();
+    }
+    makeAtlas() {
+        // An atlas works in Canvas mode too, where Phaser tint is unavailable.
+        const textures=this.scene.textures;
+        this.key='pinball-impact-lights';
+        if(textures.exists(this.key))return;
+        const palette=Object.entries(ImpactStage.colors), size=128;
+        const texture=textures.createCanvas(this.key,size*palette.length,size);
+        const ctx=texture.context;
+        palette.forEach(([name,color],i)=>{
+            const x=i*size+64,hex='#'+color.toString(16).padStart(6,'0');
+            const light=ctx.createRadialGradient(x,64,0,x,64,63);
+            for(const [at,a] of [[0,'ff'],[.16,'c5'],[.4,'60'],[.68,'21'],[1,'00']])
+                light.addColorStop(at,hex+a);
+            ctx.fillStyle=light;ctx.fillRect(i*size,0,size,size);
+            texture.add(name,0,i*size,0,size,size);
+        });
+        texture.refresh();
+    }
+    glow(key,x,y,w,h,alpha,rotation=0) {
+        if(this.used>=48||alpha<.015)return;
+        if(this.used===this.lights.length)
+            this.lights.push(this.scene.add.image(0,0,this.key,key).setDepth(65).setBlendMode(Phaser.BlendModes.ADD));
+        this.lights[this.used++].setVisible(true).setFrame(key).setPosition(x,y)
+            .setDisplaySize(w,h).setAlpha(Math.min(1,alpha)).setRotation(rotation);
+    }
+    hit(name,x,y,opts) {
+        const [light,reach,count,kick,life]=ImpactStage.style[name];
+        const t=this.fx.time+(opts.delay??0);
+        const power=name==='rail'?(opts.size??65)/92:1;
+        const range=name==='blast'?(opts.size??310)*.86:reach*power;
+        const e={name,t,x,y,light,range,life,color:ImpactStage.colors[light],angle:opts.angle??0};
+        if(this.events.length>=22)this.events.shift();
+        this.events.push(e);
+        if(kick && t<=this.fx.time && (!this.pulse || t-this.pulse.t>.22 || kick>this.pulse.kick))
+            this.pulse={...e,kick};
+        // Stratified spokes, analytically damped. Drawing twice at the same
+        // time (or rendering at half rate) cannot change the spray.
+        let seed=++this.serial*2791;
+        const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+        const n=Math.ceil(count*power);
+        for(let i=0;i<n;i++){
+            let a=(i+rnd())/n*2*Math.PI;
+            if(name==='paddle')a=-Math.PI/2+(rnd()-.5)*2.9;
+            if(name==='launch'||name==='bore')a=e.angle+(i%4===0?Math.PI:0)+(rnd()-.5)*1.15;
+            const r=range*(.44+rnd()*.9);
+            const start=t+Math.pow(rnd(),3)*life*.24;
+            this.chips.push({x,y,t:start,dx:r*Math.cos(a),dy:r*Math.sin(a),
+                size:(1.5+rnd()*3.8)*(i%6===0?1.7:1),life:life*(.6+rnd()*.73),
+                color:i%3===0?0xfff1c3:e.color,angle:a,fall:light==='gold'||light==='red'?range*.29:18});
+        }
+        if(this.chips.length>220)this.chips.splice(0,this.chips.length-220);
+        if(name==='split')this.callout('MULTIBALL',e.color,t,2);
+        if(name==='blast')this.callout('BLAST',0xff8642,t,2);
+        if(name==='bell'){
+            this.streak=t-this.lastBell<1.2?this.streak+1:1;
+            this.lastBell=t;
+            if(this.streak>=3)this.callout(this.streak+' HITS',e.color,t,1);
+        }
+    }
+    callout(text,color,t,rank) {
+        if(this.fx.reduced)return;
+        const prev=this.sign;
+        if(prev && t-prev.t<.55 && rank<prev.rank)return;
+        if(prev)prev.label.destroy();
+        const label=this.scene.add.text(0,0,text,{
+            fontFamily:'"Arial Black",system-ui,sans-serif',fontStyle:'italic bold',
+            fontSize:rank===4?'43px':'54px',color:'#ffffff',stroke:'#061120',strokeThickness:7,
+            padding:{left:9,right:10,top:2,bottom:2}
+        }).setOrigin(.5).setDepth(82).setVisible(false).setAngle(-4);
+        this.sign={label,color,t,rank};
+    }
+    drawSign(t) {
+        const s=this.sign;
+        if(!s||t<s.t)return;
+        const g=this.plate,{width,height}=this.scene.board;
+        const age=t-s.t,duration=s.rank===4?1.15:.79;
+        if(age>=duration){s.label.destroy();this.sign=null;return;}
+        const a=Math.min(1,(duration-age)*5);
+        const scale=Math.min(1,(width-122)/s.label.width)*(1+.25*Math.max(0,1-age/.14)**2);
+        const w=scale*s.label.width/2+12,h=35*scale;
+        const x=width/2-83*Math.max(0,1-age/.105)**3+38*(1-a)**2,y=Math.min(102,height*.14);
+        s.label.setPosition(x,y).setScale(scale).setAlpha(a).setVisible(true);
+        g.save().translateCanvas(x,y).rotateCanvas(-.07);
+        const stripe=(x1,x2,y1,y2,color,alpha)=>{
+            g.fillStyle(color,alpha*a).beginPath().moveTo(x1-y1*.4,y1).lineTo(x2-y1*.4,y1)
+                .lineTo(x2-y2*.4,y2).lineTo(x1-y2*.4,y2).closePath().fillPath();
+        };
+        stripe(-w,w,-h,h,0x030b1e,.9);
+        stripe(-w-20,w+49,h-4,h+2,s.color,1);
+        stripe(-w-52,w+15,-h-1,-h+2,s.color,1);
+        stripe(-w+26,w+7,h-1,h+2,0xffffff,.9);
+        for(const side of [-1,1])for(let i=0;i<3;i++){
+            const d=side*(w+11+i*16);
+            stripe(d-5,d+5,-h+5,h-8,s.color,1-.26*i);
+        }
+        g.restore();
+    }
+    drawChip(g,p,t) {
+        const q=(t-p.t)/p.life;
+        if(q<0)return;
+        const a=1-q,b=1-a*a*a,tail=Math.min(b,.018+.23*a*a);
+        const x=p.x+p.dx*b,y=p.y+p.dy*b+p.fall*q*q;
+        const u=x-p.dx*tail,v=y-p.dy*tail-2*p.fall*q*.07;
+        const r=p.size*(.26+.74*a),sx=r*Math.sin(p.angle),sy=r*Math.cos(p.angle);
+        g.fillStyle(p.color,Math.min(1,2.2*a)).fillTriangle(u,v,x+sx,y-sy,x-sx,y+sy);
+        g.lineStyle(Math.max(1,r*.64),0xffffff,a).lineBetween(u,v,x,y);
+    }
+    drawHit(e,t) {
+        const q=(t-e.t)/e.life;
+        if(q<0)return;
+        const {x,y,range:r,color,light,name}=e,g=this.hot;
+        const a=1-q,k=1-a**3,diam=r*(1.9+k*1.2);
+        this.glow(light,x,y,diam,diam,a**1.6*.94);
+        if(r>100)this.glow(light,x,y,r*(1.6+k*2.7),r*.25,1.3*a**3,e.angle);
+        if(name==='blast'||name==='kill'){
+            // A short white core breaks up into rolling orange lobes. The
+            // thin, fixed damage boundary is drawn separately by feedback.
+            const f=name==='blast'?1:.7;
+            for(let i=0;i<9;i++){
+                const angle=i*2.4,d=r*(.13+.035*(i%4))*k*2.1;
+                const u=x+Math.cos(angle)*d,v=y+Math.sin(angle)*d-41*q*q;
+                const size=f*r*(.28+.12*Math.cos(5*i+q*4))*Math.sqrt(a);
+                this.ink.fillStyle(0x500d19,.69*a).fillCircle(u,v,size*1.13);
+                g.fillStyle(0xff4613,.64*a).fillCircle(u,v,size);
+                g.fillStyle(0xffb11c,.75*a*a).fillCircle(u,v,size*.78);
+            }
+            this.glow('gold',x,y,r*1.9,r*1.9,1.65*a*a);
+        }
+        if(name==='warp'||name==='catch'||name==='spawn'){
+            const radius=(name==='warp'&&e.angle===0?1-k*.76:.27+.73*k)*r;
+            for(let i=0;i<6;i++){
+                const theta=i*Math.PI/3+4*q;
+                g.lineStyle(6*a+1,i%2?color:0xeefffb,a).beginPath()
+                    .arc(x,y,radius*(i%2?.87:1),theta,theta+.83).strokePath();
+            }
+        }else if(name!=='rail'){
+            const radius=r*(.14+.86*k);
+            g.lineStyle(13*a,color,.28*a).strokeCircle(x,y,radius);
+            g.lineStyle(2.8*a+.7,color,a).strokeCircle(x,y,radius);
+            for(let i=0;i<3;i++){
+                const start=i*2*Math.PI/3+q*2;
+                g.lineStyle(5*a,0xfffbea,a*a).beginPath().arc(x,y,radius*.84,start,start+1.1).strokePath();
+            }
+        }
+        if(q<.34){
+            const f=1-q/.34;
+            const angle=name==='paddle'?-Math.PI/2:e.angle;
+            for(let i=0;i<8;i++){
+                const b=angle+i*Math.PI/4,dx=Math.cos(b),dy=Math.sin(b);
+                const length=r*f*(i%4===0?1.22:i%2?.42:.65),w=r*.075*f;
+                g.fillStyle(i%2?color:0xfff6df,.9*f).fillTriangle(x-w*dy,y+w*dx,x+w*dy,y-w*dx,x+dx*length,y+dy*length);
+            }
+        }
+    }
+    recoil(t) {
+        const p=this.pulse,cam=this.scene.cameras?.main;
+        if(!p||!cam)return;
+        const age=t-p.t;
+        if(age>=.24){cam.setScroll(0,0).setZoom(1);this.pulse=null;return;}
+        const f=(1-age/.24)**2*p.kick;
+        cam.setZoom(1+f*.0036).setScroll(f*Math.sin(85*age+1),f*Math.cos(101*age));
+        if(p.kick<3)return;
+        const g=this.floor,{width:w,height:h}=this.scene.board;
+        const a=f/p.kick;
+        g.fillStyle(0x020418,a*.52).fillRect(0,0,w,h);
+        // Tapered lines start at the cabinet and point towards this strike.
+        for(let i=0;i<38;i++){
+            const x=i%2?w:0,y=(i+.5)*h/38;
+            const k=(.1+.22*(.5+.5*Math.cos(i*9.51)))*a;
+            g.fillStyle(p.color,a*.47).fillTriangle(x,y-5,x,y+5,x+(p.x-x)*k,y+(p.y-y)*k);
+        }
+    }
+    paddles(t) {
+        // Sweep from the authored rest angle to the actual hinge angle.
+        const g=this.floor;
+        for(const f of this.flippers){
+            if(!f.runtime?.active)continue;
+            let sweep=this.swings.get(f);
+            if(f.isFlipping&&!sweep?.down){
+                sweep={start:t,turn:0};
+                this.swings.set(f,sweep);
+            }
+            if(!sweep)continue;
+            sweep.down=f.isFlipping;
+            const a=1-(t-sweep.start)/.19;
+            if(a<=0)continue;
+            const start=f.restAngle*Math.PI/180+(f.isLeft?0:Math.PI);
+            const angle=f.gameObject.rotation-f.restAngle*Math.PI/180;
+            if(f.isFlipping&&Math.abs(angle)>Math.abs(sweep.turn))sweep.turn=angle;
+            const turn=sweep.turn;
+            if(Math.abs(turn)<.02)continue;
+            const r=f.width;
+            for(let i=1;i<=9;i++){
+                const u=start+turn*(i-1)/9,v=u+turn/9;
+                const dx=r*Math.cos(u),dy=r*Math.sin(u),ex=r*Math.cos(v),ey=r*Math.sin(v);
+                g.fillStyle(0x36d8ff,a*i*.047).fillTriangle(f.x,f.y,f.x+dx,f.y+dy,f.x+ex,f.y+ey);
+                g.lineStyle(6,0xaafaff,a*i*.1).lineBetween(f.x+dx,f.y+dy,f.x+ex,f.y+ey);
+            }
+        }
+    }
+    draw(t) {
+        for(const g of [this.ink,this.hot,this.plate,this.floor])g.clear();
+        this.used=0;
+        this.recoil(t);
+        this.paddles(t);
+        this.events=this.events.filter(e=>t-e.t<e.life);
+        for(const e of this.events)this.drawHit(e,t);
+        this.chips=this.chips.filter(p=>t-p.t<p.life);
+        for(const p of this.chips)this.drawChip(this.hot,p,t);
+        this.drawSign(t);
+        for(const ball of this.scene.runtime.liveBalls()){
+            if(ball.runtime.heldBy)continue;
+            const {x,y}=this.scene.runtime.position(ball);
+            const kind=this.scene.runtime.action.kind(ball);
+            const light=({power:'gold',blast:'red',pierce:'violet',spark:'ice'})[kind]??'ice';
+            this.glow(light,x,y,ball.radius*11,ball.radius*11,.62);
+        }
+        for(let i=this.used;i<this.lights.length;i++)this.lights[i].setVisible(false);
+    }
+    clear() {
+        this.events=[];this.chips=[];this.pulse=null;
+        this.serial=0;this.streak=0;this.lastBell=-Infinity;
+        this.swings=new Map();
+        this.sign?.label.destroy();this.sign=null;
+        for(const l of this.lights)if(l.scene)l.setVisible(false);
+        for(const g of [this.ink,this.hot,this.plate,this.floor])if(g.scene)g.clear();
+        this.scene.cameras?.main?.setZoom(1).setScroll(0,0);
+    }
+    destroy() {
+        for(const g of [this.ink,this.hot,this.plate,this.floor,...this.lights])g.destroy();
+        this.lights=[];
+    }
+}
+
 // Presentation is a consumer of contacts, never a second collision detector.
 // Times use the game's fixed-step clock. The first visible cut is the studio's
 // chosen peak, so arbitrary impacts need no lookahead or delayed physics.
@@ -763,6 +1038,7 @@ class PinballFeedback {
         spring: ['pulse','paddle',160,.245,.43],
         spawn:  ['warp',null,114,.32,0]
     };
+    static hop = .032;
     static picks(app) {
         const bar = $('fx-picks');
         for (const button of bar.querySelectorAll('[data-feature]')) {
@@ -780,8 +1056,10 @@ class PinballFeedback {
     }
     constructor(scene) {
         this.scene = scene;
+        this.stage = new ImpactStage(this);
         this.layers = []; this.labels = []; this.bolts = [];
         this.wave = null;
+        this.linkDelay = 0;
         this.lamps = scene.add.graphics().setDepth(-2);
         this.edges = scene.add.graphics().setDepth(70);
         this.rim = scene.add.graphics().setDepth(87);
@@ -790,16 +1068,22 @@ class PinballFeedback {
     get time() { return this.scene.runtime?.time ?? 0; }
     get reduced() { return this.scene.app.reduceEffects; }
 
+    chainTarget(index) { this.linkDelay=index*PinballFeedback.hop; }
     fire(name, point, opts={}) {
+        if(this.linkDelay && (name==='kill'||name==='shards'))opts={...opts,delay:this.linkDelay};
         const {x,y} = point, {skin, board, app} = this.scene;
         const [picture, sound, size, duration, gain] = PinballFeedback.cues[name];
         const pan = Math.max(-.65, Math.min(.65,(x/board.width-.5)*1.3));
         if (sound && !opts.silent) {
             const key = 'se-'+sound;
-            if (app.audio.buffers.has(key)) app.audio.cue(key,0,gain*(opts.volume??1),opts.rate??1,pan);
+            if (app.audio.buffers.has(key)) {
+                const played=app.audio.cue(key,opts.delay??0,gain*(opts.volume??1),opts.rate??1,pan);
+                if(played)this.accentSound(name,pan,opts);
+            }
             else if (app.audio.ready && app.audio.buffers.size) app.audio.cue(name==='bell'?'bumper':'wall-soft');
         }
         if (this.reduced) return false;
+        this.stage.hit(name,x,y,opts);
         const id = 'fx-'+picture;
         if (!skin.has(id)) { skin.hit(x,y); return false; }
         const a=skin.media.assets[id], start=this.time+(opts.delay??0);
@@ -816,32 +1100,54 @@ class PinballFeedback {
         }
         return true;
     }
-    caption(text,point,color='#fff1ad',banner=false) {
+    accentSound(name,pan,opts) {
+        // Reuse the studio's transient and bass stems. Only a primary sound
+        // admitted by the mixer may add a second layer to its eight voices.
+        const audio=this.scene.app.audio;
+        const layer=(id,level,rate,delay=0,side=pan)=>audio.cue('se-'+id,delay,level,rate,side);
+        switch(name){
+            case 'launch': layer('paddle',.3,.68);break;
+            case 'bell': layer('heavy',.32,.87);break;
+            case 'spring':
+            case 'paddle': layer('heavy',.55,.7);break;
+            case 'spark':
+                layer('blast',.38,.76);
+                if(opts.last)layer('guard',.29,1.62,opts.delayEnd,opts.last[0]/this.scene.board.width- .5);
+                break;
+            case 'blast': layer('heavy',.58,.63);layer('kill',.34,.83,.096,-pan);break;
+            case 'gold': layer('bell',.32,1.28,.13,-pan);break;
+            case 'bore': layer('guard',.25,1.5);break;
+            case 'split': layer('bore',.28,.8);break;
+        }
+    }
+    caption(text,point,color='#fff1ad') {
         if (this.reduced) return;
         const {x,y}=point, {width,height}=this.scene.board;
         const label=this.scene.add.text(0,0,text,{fontFamily:'system-ui,sans-serif',
-            fontStyle:'bold',fontSize:banner?'32px':'25px',color,stroke:'#081221',strokeThickness:6})
+            fontStyle:'italic bold',fontSize:'31px',color,stroke:'#081221',strokeThickness:6})
             .setOrigin(.5).setDepth(84);
         const half=label.width/2+8, left=Math.max(half,Math.min(width-half,x));
         let top=Math.max(57,Math.min(height-30,y));
-        if (!banner) for (const other of this.labels) {
+        for (const other of this.labels) {
             if (Math.abs(other.label.x-left)<70 && Math.abs(other.label.y-top)<30) top=Math.max(55,top-34);
         }
-        label.setPosition(left,top);
+        label.setPosition(left,top).setVisible(!this.linkDelay);
         if(this.labels.length>=12)this.labels.shift().label.destroy();
-        this.labels.push({label,top,start:this.time,duration:banner?1.1:.62,banner});
+        this.labels.push({label,top,start:this.time+this.linkDelay,duration:.68});
     }
     award(text) {
         const x=this.scene.board.width/2;
-        const prev=this.labels.find(l=>l.banner && this.time-l.start<.4);
-        if (prev) { prev.label.setText(prev.label.text+'　'+text); return; }
+        const prev=this.stage.sign;
+        if (prev?.rank===4 && this.time-prev.t<.4) {
+            this.stage.callout(prev.label.text+'　'+text,0xffc340,this.time,4); return;
+        }
         this.fire('gold',{x:x-180,y:116},{size:134});
         this.fire('gold',{x:x+180,y:116},{size:134,silent:true});
-        this.caption(text,{x,y:119},'#ffe293',true);
+        this.stage.callout(text,0xffc340,this.time,4);
     }
     bumper(o,repeat) {
         const {x,y}=o.gameObject;
-        this.fire('bell',{x,y},{size:Math.min(220,o.radius*4.7),rate:repeat?.93:1.04+Math.min(.23,o.score*.0005)});
+        this.fire('bell',{x,y},{size:Math.min(220,o.radius*4.7),rate:(repeat?.93:1.04+Math.min(.23,o.score*.0005))+Math.min(.34,this.time-this.stage.lastBell<1.2?this.stage.streak*.08:0)});
         if (o.score) this.caption('+'+o.score,{x,y:y-o.radius-23});
     }
     contact(ball,other,pair) {
@@ -863,10 +1169,11 @@ class PinballFeedback {
             if (!this.reduced && points.length>1) {
                 if(this.bolts.length>=6)this.bolts.shift();
                 this.bolts.push({t:this.time,points});
+                this.stage.callout(points.length+' CHAIN',0x48deff,this.time+(points.length-1)*PinballFeedback.hop,3);
                 for(let i=1;i<points.length;i++)
-                    this.fire('link',{x:points[i][0],y:points[i][1]},{delay:i*.032});
+                    this.fire('link',{x:points[i][0],y:points[i][1]},{delay:i*PinballFeedback.hop});
             }
-            return this.fire('spark',p);
+            return this.fire('spark',p,{last:points.length>1?points.at(-1):null,delayEnd:(points.length-1)*PinballFeedback.hop});
         }
         if (kind==='blast') return this.fire('blast',p,{size:size*2});
         if (kind==='paddle') return this.fire('paddle',p,{size:105+size*.64,rate:.96+size*.0016});
@@ -874,23 +1181,38 @@ class PinballFeedback {
         const cue={burst:'heavy',ring:'upgrade',shield:'guard',spawn:'spawn',spring:'spring',kill:'kill',shards:'shards'}[kind];
         return cue ? this.fire(cue,p) : false;
     }
+    lightning(g,x,y,ex,ey,phase,power,steps) {
+        const dx=ex-x,dy=ey-y,d=Math.hypot(dx,dy)||1,scale=Math.min(d*.13,32);
+        const path=[{x,y}];
+        for(let j=1;j<=steps;j++){
+            const q=j/steps;
+            const offset=j===steps?0:scale*(Math.sin(phase*3+j*7.1)+.62*Math.cos(phase+j*9.7));
+            const u=x+q*dx-offset*dy/d,v=y+q*dy+offset*dx/d;
+            path.push({x:u,y:v});
+            if(j%4===2){
+                const side=j%8===2?1:-1;
+                const mx=u+dx*.09-side*dy*.13,my=v+dy*.09+side*dx*.13;
+                g.lineStyle(2,0x58cfff,.92*power).beginPath().moveTo(u,v).lineTo(mx,my)
+                    .lineTo(mx-dx*.055,my-dy*.055).lineTo(u-side*dy*.24,v+side*dx*.24).strokePath();
+            }
+        }
+        for(const [w,c,a] of [[34,0x336aff,.19],[17,0x2a9fff,.39],[9,0x56dfff,.85],[4,0xffffff,1]]){
+            g.lineStyle(w*(.53+.47*power),c,a*power).strokePoints(path);
+        }
+    }
     drawBolts(g,t) {
-        this.bolts=this.bolts.filter(b=>t-b.t<.39);
-        for(const b of this.bolts) for(let i=1;i<b.points.length;i++){
-            const age=t-b.t-(i-1)*.032;
-            if(age<0||age>.28)continue;
-            const [x,y]=b.points[i-1], [ex,ey]=b.points[i], dx=ex-x,dy=ey-y;
-            const d=Math.hypot(dx,dy)||1,alpha=1-(age/.28)**2;
-            const phase=Math.floor(age*28)+i*11;
-            let px=x,py=y;
-            for(let j=1;j<=10;j++){
-                if(j/10>Math.min(1,.4+age/.032))break;
-                const q=j/10, offset=j===10?0:Math.sin(phase*3+j*7.1)*6+Math.cos(phase+j*9.7)*5;
-                const tx=x+q*dx-offset*dy/d, ty=y+q*dy+offset*dx/d;
-                g.lineStyle(15,0x228dff,.2*alpha).lineBetween(px,py,tx,ty);
-                g.lineStyle(6,0x36ddff,.7*alpha).lineBetween(px,py,tx,ty);
-                g.lineStyle(2.5,0xf2ffff,alpha).lineBetween(px,py,tx,ty);
-                px=tx;py=ty;
+        this.bolts=this.bolts.filter(b=>t-b.t<.48);
+        for(const b of this.bolts) {
+            const elapsed=t-b.t,phase=Math.floor(elapsed*24);
+            const [sx,sy]=b.points[0];
+            if(elapsed<.21)this.lightning(g,sx+(sx>this.scene.board.width/2?-63:63),-12,sx,sy,
+                phase,1-(elapsed/.21)**2,18);
+            for(let i=1;i<b.points.length;i++){
+                const age=elapsed-(i-1)*PinballFeedback.hop;
+                if(age<0||age>.35)continue;
+                const [x,y]=b.points[i-1],[ex,ey]=b.points[i];
+                const k=Math.min(1,.22+age/PinballFeedback.hop);
+                this.lightning(g,x,y,x+(ex-x)*k,y+(ey-y)*k,phase+i*11,1-(age/.35)**2,10);
             }
         }
     }
@@ -899,13 +1221,18 @@ class PinballFeedback {
         g.clear();
         if(!table)return;
         const w=this.wave;
-        for(let i=0;i<24;i++){
+        for(let i=0;i<36;i++){
             const y=166+i*19, distance=w?Math.abs(w.y-y):0;
             const pulse=w?Math.max(0,1-Math.abs((t-w.t)*1500-distance)/178):0;
             const color=pulse?w.color:this.accent;
             const power=.29+.22*(i%4===0)+pulse*.46;
             for(const x of [24,board.width-24]){
-                if(pulse>0)g.fillStyle(color,.14*pulse).fillCircle(x,y,16);
+                if(pulse>0){
+                    const side=x<board.width/2?1:-1;
+                    g.fillStyle(color,.18*pulse).fillCircle(x,y,23);
+                    g.fillStyle(color,.84*pulse).fillTriangle(x,y-7,x,y+7,x+side*53*pulse,y);
+                    g.fillStyle(0xfffbd7,.91*pulse).fillRect(x-5,y-6,10,12);
+                }
                 g.fillStyle(color,.085+.13*pulse).fillRoundedRect(x-5,y-8,10,16,4);
                 g.fillStyle(color,power).fillRoundedRect(x-2,y-5,4,10,2);
                 if(pulse>.45)g.fillStyle(0xffffff,pulse*.94).fillRect(x-1,y-4,2,8);
@@ -915,7 +1242,7 @@ class PinballFeedback {
     draw() {
         const {runtime:rt,isGameOver}=this.scene,t=this.time;
         if(isGameOver||this.reduced)return;
-        this.drawLamps(t);
+        this.drawLamps(t);this.stage.draw(t);
         this.edges.clear();this.rim.clear();
         this.drawBolts(this.edges,t);
         for (const b of rt.liveBalls()){
@@ -937,23 +1264,26 @@ class PinballFeedback {
             if(e.name==='blast'){
                 // The unscaled limit is the same radius the damage test used.
                 const {x,y,displayWidth}=e.sprite;
-                this.edges.lineStyle(3,0xffb35f,.82*(1-q)).strokeCircle(x,y,displayWidth/2);
+                this.rim.lineStyle(3,0xffb35f,.82*(1-q)).strokeCircle(x,y,displayWidth/2);
             }
         }
         for(let i=this.labels.length-1;i>=0;i--){
             const e=this.labels[i],q=(t-e.start)/e.duration;
             if(q>=1){e.label.destroy();this.labels.splice(i,1);continue;}
-            e.label.setY(e.top-(e.banner?9:37)*(1-(1-q)**2)).setAlpha(Math.min(1,(1-q)*3));
+            if(q<0)continue;
+            e.label.setVisible(true).setY(e.top-47*(1-(1-q)**2)).setScale(1+.34*Math.max(0,1-q*4)**2)
+                .setAlpha(Math.min(1,(1-q)*3));
         }
     }
     clear() {
+        this.stage.clear();this.linkDelay=0;
         for(const e of this.layers)e.sprite.destroy();
         for(const e of this.labels)e.label.destroy();
         this.layers=[]; this.labels=[]; this.bolts=[]; this.wave=null;
         for(const g of [this.lamps,this.rim,this.edges])if (g.scene)g.clear();
     }
     destroy() {
-        this.clear(); this.lamps.destroy(); this.rim.destroy(); this.edges.destroy();
+        this.clear(); this.stage.destroy(); this.lamps.destroy(); this.rim.destroy(); this.edges.destroy();
     }
 }
 
@@ -1330,7 +1660,23 @@ class ActionRuntime {
         if(kind==='power'){const body=rt.body(hit);if(body&&!body.isStatic){const v=rt.velocity(ball);rt.setVelocity(hit,[v[0]*.7,v[1]*.7]);}}
         const targets=[...rt.records.keys()].filter(o=>o!==hit&&o!==ball&&o.runtime.active&&!o.isBoundary&&o.type!=='flipper'&&o.entity?.components?.health&&this.canDamage(o,ball,'ball'));
         if(kind==='blast')for(const o of targets){const d=Math.hypot(rt.position(o).x-p.x,rt.position(o).y-p.y);if(d<=155){rt.damage(o,18,ball,'ball');const body=rt.body(o);if(body&&!body.isStatic){const v=[rt.position(o).x-p.x,rt.position(o).y-p.y],length=Math.hypot(...v)||1;rt.setVelocity(o,v.map(x=>x/length*500));}}}
-        if(kind==='spark'){const points=[[p.x,p.y]],remaining=new Set(targets);let current=p;for(let i=0;i<4;i++){const candidate=[...remaining].sort((a,b)=>Math.hypot(rt.position(a).x-current.x,rt.position(a).y-current.y)-Math.hypot(rt.position(b).x-current.x,rt.position(b).y-current.y))[0];if(!candidate||Math.hypot(rt.position(candidate).x-current.x,rt.position(candidate).y-current.y)>180)break;current={...rt.position(candidate)};points.push([current.x,current.y]);remaining.delete(candidate);rt.damage(candidate,12,ball,'ball');}this.emit('lightning',p.x,p.y,c,80,points);}
+        if(kind==='spark'){
+            const points=[[p.x,p.y]],remaining=new Set(targets);
+            let current=p;
+            const distance=o=>Math.hypot(rt.position(o).x-current.x,rt.position(o).y-current.y);
+            for(let i=0;i<4;i++){
+                const candidate=[...remaining].sort((a,b)=>distance(a)-distance(b))[0];
+                if(!candidate||distance(candidate)>180)break;
+                current={...rt.position(candidate)};
+                points.push([current.x,current.y]);
+                remaining.delete(candidate);
+                // Only the presentation of this synchronous hit is staggered.
+                this.scene.feedback?.chainTarget?.(i+1);
+                try { rt.damage(candidate,12,ball,'ball'); }
+                finally { this.scene.feedback?.chainTarget?.(0); }
+            }
+            this.emit('lightning',p.x,p.y,c,80,points);
+        }
     }
     flipperHit(flipper,ball){if(!flipper.isFlipping)return;const rt=this.rt,r=ball.runtime;this.emit('paddle',rt.position(ball).x,rt.position(ball).y,this.color(this.kind(ball)),50+50*(flipper.runtime.releasedCharge??0));
         if(this.kind(ball)!=='normal')rt.enqueue(()=>{if(!r.active||r.heldBy)return;const speed=Math.min(1250,Math.max(900,Math.hypot(...rt.velocity(ball))*1.1));rt.setVelocity(ball,rt.vectorAt(flipper.isLeft?-65:-115,speed));});
@@ -1364,10 +1710,17 @@ class ActionRuntime {
             const color=this.kind(b)==='normal'?(this.scene.feedback?.accent??0xd8f4ff):this.color(this.kind(b));
             for(let i=1;i<trail.length;i++){
                 const [x,y]=trail[i-1],[u,v]=trail[i],q=i/trail.length;
-                if(Math.hypot(x-u,y-v)<.6)continue;
-                g.lineStyle(b.radius*1.55*q,color,.15*q).lineBetween(x,y,u,v);
-                g.lineStyle(b.radius*.72*q,color,.72*q).lineBetween(x,y,u,v);
-                if(q>.45)g.lineStyle(b.radius*.26*q,0xffffff,.72*q).lineBetween(x,y,u,v);
+                const dist=Math.hypot(x-u,y-v);
+                if(dist<.6)continue;
+                const r=b.radius*q*(.46+.68*Math.min(1,dist/13));
+                g.lineStyle(r*3.2,color,.19*q).lineBetween(x,y,u,v);
+                g.lineStyle(r*1.42,color,.93*q).lineBetween(x,y,u,v);
+                g.lineStyle(r*.58,0xffffff,.94*q).lineBetween(x,y,u,v);
+                if(dist>8){
+                    const dx=(x-u)*r*1.36/dist,dy=(y-v)*r*1.36/dist;
+                    for(const s of [-1,1])g.lineStyle(1.6,color,.88*q)
+                        .lineBetween(x+s*dy,y-s*dx,u+s*dy,v-s*dx);
+                }
             }
         }
         for(const item of this.pending){const q=Math.max(0,Math.min(1,(t-item.start)/(item.due-item.start)));g.lineStyle(2,0xffe39f,.4+.5*q);g.strokeCircle(item.x,item.y,40-15*q);g.lineBetween(item.x-15,item.y,item.x+15,item.y);g.lineBetween(item.x,item.y-15,item.x,item.y+15);}
@@ -2395,7 +2748,8 @@ PINBALL_TABLES.push(...PINBALL_ACTION_TABLES);
             openFromLink() {
                 const query = new URLSearchParams(location.search);
                 const id = query.get('table');
-                if (id && PINBALL_TABLES.some(t => t.id === id)) this.startTable(id);
+                const aim = query.get('aim');
+                if (id && PINBALL_TABLES.some(t => t.id === id)) this.startTable(id, aim === 'left' ? -1 : aim === 'right' ? 1 : 0);
                 else if (query.get('edit') === '1') this.closeGallery();
             }
 

@@ -612,7 +612,8 @@
             openFromLink() {
                 const query = new URLSearchParams(location.search);
                 const id = query.get('table');
-                if (id && PINBALL_TABLES.some(t => t.id === id)) this.startTable(id);
+                const aim = query.get('aim');
+                if (id && PINBALL_TABLES.some(t => t.id === id)) this.startTable(id, aim === 'left' ? -1 : aim === 'right' ? 1 : 0);
                 else if (query.get('edit') === '1') this.closeGallery();
             }
 

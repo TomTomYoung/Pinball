@@ -24,6 +24,7 @@ class PinballFeedback {
         spring: ['pulse','paddle',160,.245,.43],
         spawn:  ['warp',null,114,.32,0]
     };
+    static hop = .032;
     static picks(app) {
         const bar = $('fx-picks');
         for (const button of bar.querySelectorAll('[data-feature]')) {
@@ -41,8 +42,10 @@ class PinballFeedback {
     }
     constructor(scene) {
         this.scene = scene;
+        this.stage = new ImpactStage(this);
         this.layers = []; this.labels = []; this.bolts = [];
         this.wave = null;
+        this.linkDelay = 0;
         this.lamps = scene.add.graphics().setDepth(-2);
         this.edges = scene.add.graphics().setDepth(70);
         this.rim = scene.add.graphics().setDepth(87);
@@ -51,16 +54,22 @@ class PinballFeedback {
     get time() { return this.scene.runtime?.time ?? 0; }
     get reduced() { return this.scene.app.reduceEffects; }
 
+    chainTarget(index) { this.linkDelay=index*PinballFeedback.hop; }
     fire(name, point, opts={}) {
+        if(this.linkDelay && (name==='kill'||name==='shards'))opts={...opts,delay:this.linkDelay};
         const {x,y} = point, {skin, board, app} = this.scene;
         const [picture, sound, size, duration, gain] = PinballFeedback.cues[name];
         const pan = Math.max(-.65, Math.min(.65,(x/board.width-.5)*1.3));
         if (sound && !opts.silent) {
             const key = 'se-'+sound;
-            if (app.audio.buffers.has(key)) app.audio.cue(key,0,gain*(opts.volume??1),opts.rate??1,pan);
+            if (app.audio.buffers.has(key)) {
+                const played=app.audio.cue(key,opts.delay??0,gain*(opts.volume??1),opts.rate??1,pan);
+                if(played)this.accentSound(name,pan,opts);
+            }
             else if (app.audio.ready && app.audio.buffers.size) app.audio.cue(name==='bell'?'bumper':'wall-soft');
         }
         if (this.reduced) return false;
+        this.stage.hit(name,x,y,opts);
         const id = 'fx-'+picture;
         if (!skin.has(id)) { skin.hit(x,y); return false; }
         const a=skin.media.assets[id], start=this.time+(opts.delay??0);
@@ -77,32 +86,54 @@ class PinballFeedback {
         }
         return true;
     }
-    caption(text,point,color='#fff1ad',banner=false) {
+    accentSound(name,pan,opts) {
+        // Reuse the studio's transient and bass stems. Only a primary sound
+        // admitted by the mixer may add a second layer to its eight voices.
+        const audio=this.scene.app.audio;
+        const layer=(id,level,rate,delay=0,side=pan)=>audio.cue('se-'+id,delay,level,rate,side);
+        switch(name){
+            case 'launch': layer('paddle',.3,.68);break;
+            case 'bell': layer('heavy',.32,.87);break;
+            case 'spring':
+            case 'paddle': layer('heavy',.55,.7);break;
+            case 'spark':
+                layer('blast',.38,.76);
+                if(opts.last)layer('guard',.29,1.62,opts.delayEnd,opts.last[0]/this.scene.board.width- .5);
+                break;
+            case 'blast': layer('heavy',.58,.63);layer('kill',.34,.83,.096,-pan);break;
+            case 'gold': layer('bell',.32,1.28,.13,-pan);break;
+            case 'bore': layer('guard',.25,1.5);break;
+            case 'split': layer('bore',.28,.8);break;
+        }
+    }
+    caption(text,point,color='#fff1ad') {
         if (this.reduced) return;
         const {x,y}=point, {width,height}=this.scene.board;
         const label=this.scene.add.text(0,0,text,{fontFamily:'system-ui,sans-serif',
-            fontStyle:'bold',fontSize:banner?'32px':'25px',color,stroke:'#081221',strokeThickness:6})
+            fontStyle:'italic bold',fontSize:'31px',color,stroke:'#081221',strokeThickness:6})
             .setOrigin(.5).setDepth(84);
         const half=label.width/2+8, left=Math.max(half,Math.min(width-half,x));
         let top=Math.max(57,Math.min(height-30,y));
-        if (!banner) for (const other of this.labels) {
+        for (const other of this.labels) {
             if (Math.abs(other.label.x-left)<70 && Math.abs(other.label.y-top)<30) top=Math.max(55,top-34);
         }
-        label.setPosition(left,top);
+        label.setPosition(left,top).setVisible(!this.linkDelay);
         if(this.labels.length>=12)this.labels.shift().label.destroy();
-        this.labels.push({label,top,start:this.time,duration:banner?1.1:.62,banner});
+        this.labels.push({label,top,start:this.time+this.linkDelay,duration:.68});
     }
     award(text) {
         const x=this.scene.board.width/2;
-        const prev=this.labels.find(l=>l.banner && this.time-l.start<.4);
-        if (prev) { prev.label.setText(prev.label.text+'　'+text); return; }
+        const prev=this.stage.sign;
+        if (prev?.rank===4 && this.time-prev.t<.4) {
+            this.stage.callout(prev.label.text+'　'+text,0xffc340,this.time,4); return;
+        }
         this.fire('gold',{x:x-180,y:116},{size:134});
         this.fire('gold',{x:x+180,y:116},{size:134,silent:true});
-        this.caption(text,{x,y:119},'#ffe293',true);
+        this.stage.callout(text,0xffc340,this.time,4);
     }
     bumper(o,repeat) {
         const {x,y}=o.gameObject;
-        this.fire('bell',{x,y},{size:Math.min(220,o.radius*4.7),rate:repeat?.93:1.04+Math.min(.23,o.score*.0005)});
+        this.fire('bell',{x,y},{size:Math.min(220,o.radius*4.7),rate:(repeat?.93:1.04+Math.min(.23,o.score*.0005))+Math.min(.34,this.time-this.stage.lastBell<1.2?this.stage.streak*.08:0)});
         if (o.score) this.caption('+'+o.score,{x,y:y-o.radius-23});
     }
     contact(ball,other,pair) {
@@ -124,10 +155,11 @@ class PinballFeedback {
             if (!this.reduced && points.length>1) {
                 if(this.bolts.length>=6)this.bolts.shift();
                 this.bolts.push({t:this.time,points});
+                this.stage.callout(points.length+' CHAIN',0x48deff,this.time+(points.length-1)*PinballFeedback.hop,3);
                 for(let i=1;i<points.length;i++)
-                    this.fire('link',{x:points[i][0],y:points[i][1]},{delay:i*.032});
+                    this.fire('link',{x:points[i][0],y:points[i][1]},{delay:i*PinballFeedback.hop});
             }
-            return this.fire('spark',p);
+            return this.fire('spark',p,{last:points.length>1?points.at(-1):null,delayEnd:(points.length-1)*PinballFeedback.hop});
         }
         if (kind==='blast') return this.fire('blast',p,{size:size*2});
         if (kind==='paddle') return this.fire('paddle',p,{size:105+size*.64,rate:.96+size*.0016});
@@ -135,23 +167,38 @@ class PinballFeedback {
         const cue={burst:'heavy',ring:'upgrade',shield:'guard',spawn:'spawn',spring:'spring',kill:'kill',shards:'shards'}[kind];
         return cue ? this.fire(cue,p) : false;
     }
+    lightning(g,x,y,ex,ey,phase,power,steps) {
+        const dx=ex-x,dy=ey-y,d=Math.hypot(dx,dy)||1,scale=Math.min(d*.13,32);
+        const path=[{x,y}];
+        for(let j=1;j<=steps;j++){
+            const q=j/steps;
+            const offset=j===steps?0:scale*(Math.sin(phase*3+j*7.1)+.62*Math.cos(phase+j*9.7));
+            const u=x+q*dx-offset*dy/d,v=y+q*dy+offset*dx/d;
+            path.push({x:u,y:v});
+            if(j%4===2){
+                const side=j%8===2?1:-1;
+                const mx=u+dx*.09-side*dy*.13,my=v+dy*.09+side*dx*.13;
+                g.lineStyle(2,0x58cfff,.92*power).beginPath().moveTo(u,v).lineTo(mx,my)
+                    .lineTo(mx-dx*.055,my-dy*.055).lineTo(u-side*dy*.24,v+side*dx*.24).strokePath();
+            }
+        }
+        for(const [w,c,a] of [[34,0x336aff,.19],[17,0x2a9fff,.39],[9,0x56dfff,.85],[4,0xffffff,1]]){
+            g.lineStyle(w*(.53+.47*power),c,a*power).strokePoints(path);
+        }
+    }
     drawBolts(g,t) {
-        this.bolts=this.bolts.filter(b=>t-b.t<.39);
-        for(const b of this.bolts) for(let i=1;i<b.points.length;i++){
-            const age=t-b.t-(i-1)*.032;
-            if(age<0||age>.28)continue;
-            const [x,y]=b.points[i-1], [ex,ey]=b.points[i], dx=ex-x,dy=ey-y;
-            const d=Math.hypot(dx,dy)||1,alpha=1-(age/.28)**2;
-            const phase=Math.floor(age*28)+i*11;
-            let px=x,py=y;
-            for(let j=1;j<=10;j++){
-                if(j/10>Math.min(1,.4+age/.032))break;
-                const q=j/10, offset=j===10?0:Math.sin(phase*3+j*7.1)*6+Math.cos(phase+j*9.7)*5;
-                const tx=x+q*dx-offset*dy/d, ty=y+q*dy+offset*dx/d;
-                g.lineStyle(15,0x228dff,.2*alpha).lineBetween(px,py,tx,ty);
-                g.lineStyle(6,0x36ddff,.7*alpha).lineBetween(px,py,tx,ty);
-                g.lineStyle(2.5,0xf2ffff,alpha).lineBetween(px,py,tx,ty);
-                px=tx;py=ty;
+        this.bolts=this.bolts.filter(b=>t-b.t<.48);
+        for(const b of this.bolts) {
+            const elapsed=t-b.t,phase=Math.floor(elapsed*24);
+            const [sx,sy]=b.points[0];
+            if(elapsed<.21)this.lightning(g,sx+(sx>this.scene.board.width/2?-63:63),-12,sx,sy,
+                phase,1-(elapsed/.21)**2,18);
+            for(let i=1;i<b.points.length;i++){
+                const age=elapsed-(i-1)*PinballFeedback.hop;
+                if(age<0||age>.35)continue;
+                const [x,y]=b.points[i-1],[ex,ey]=b.points[i];
+                const k=Math.min(1,.22+age/PinballFeedback.hop);
+                this.lightning(g,x,y,x+(ex-x)*k,y+(ey-y)*k,phase+i*11,1-(age/.35)**2,10);
             }
         }
     }
@@ -160,13 +207,18 @@ class PinballFeedback {
         g.clear();
         if(!table)return;
         const w=this.wave;
-        for(let i=0;i<24;i++){
+        for(let i=0;i<36;i++){
             const y=166+i*19, distance=w?Math.abs(w.y-y):0;
             const pulse=w?Math.max(0,1-Math.abs((t-w.t)*1500-distance)/178):0;
             const color=pulse?w.color:this.accent;
             const power=.29+.22*(i%4===0)+pulse*.46;
             for(const x of [24,board.width-24]){
-                if(pulse>0)g.fillStyle(color,.14*pulse).fillCircle(x,y,16);
+                if(pulse>0){
+                    const side=x<board.width/2?1:-1;
+                    g.fillStyle(color,.18*pulse).fillCircle(x,y,23);
+                    g.fillStyle(color,.84*pulse).fillTriangle(x,y-7,x,y+7,x+side*53*pulse,y);
+                    g.fillStyle(0xfffbd7,.91*pulse).fillRect(x-5,y-6,10,12);
+                }
                 g.fillStyle(color,.085+.13*pulse).fillRoundedRect(x-5,y-8,10,16,4);
                 g.fillStyle(color,power).fillRoundedRect(x-2,y-5,4,10,2);
                 if(pulse>.45)g.fillStyle(0xffffff,pulse*.94).fillRect(x-1,y-4,2,8);
@@ -176,7 +228,7 @@ class PinballFeedback {
     draw() {
         const {runtime:rt,isGameOver}=this.scene,t=this.time;
         if(isGameOver||this.reduced)return;
-        this.drawLamps(t);
+        this.drawLamps(t);this.stage.draw(t);
         this.edges.clear();this.rim.clear();
         this.drawBolts(this.edges,t);
         for (const b of rt.liveBalls()){
@@ -198,22 +250,25 @@ class PinballFeedback {
             if(e.name==='blast'){
                 // The unscaled limit is the same radius the damage test used.
                 const {x,y,displayWidth}=e.sprite;
-                this.edges.lineStyle(3,0xffb35f,.82*(1-q)).strokeCircle(x,y,displayWidth/2);
+                this.rim.lineStyle(3,0xffb35f,.82*(1-q)).strokeCircle(x,y,displayWidth/2);
             }
         }
         for(let i=this.labels.length-1;i>=0;i--){
             const e=this.labels[i],q=(t-e.start)/e.duration;
             if(q>=1){e.label.destroy();this.labels.splice(i,1);continue;}
-            e.label.setY(e.top-(e.banner?9:37)*(1-(1-q)**2)).setAlpha(Math.min(1,(1-q)*3));
+            if(q<0)continue;
+            e.label.setVisible(true).setY(e.top-47*(1-(1-q)**2)).setScale(1+.34*Math.max(0,1-q*4)**2)
+                .setAlpha(Math.min(1,(1-q)*3));
         }
     }
     clear() {
+        this.stage.clear();this.linkDelay=0;
         for(const e of this.layers)e.sprite.destroy();
         for(const e of this.labels)e.label.destroy();
         this.layers=[]; this.labels=[]; this.bolts=[]; this.wave=null;
         for(const g of [this.lamps,this.rim,this.edges])if (g.scene)g.clear();
     }
     destroy() {
-        this.clear(); this.lamps.destroy(); this.rim.destroy(); this.edges.destroy();
+        this.clear(); this.stage.destroy(); this.lamps.destroy(); this.rim.destroy(); this.edges.destroy();
     }
 }

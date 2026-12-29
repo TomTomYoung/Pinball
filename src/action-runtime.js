@@ -56,7 +56,23 @@ class ActionRuntime {
         if(kind==='power'){const body=rt.body(hit);if(body&&!body.isStatic){const v=rt.velocity(ball);rt.setVelocity(hit,[v[0]*.7,v[1]*.7]);}}
         const targets=[...rt.records.keys()].filter(o=>o!==hit&&o!==ball&&o.runtime.active&&!o.isBoundary&&o.type!=='flipper'&&o.entity?.components?.health&&this.canDamage(o,ball,'ball'));
         if(kind==='blast')for(const o of targets){const d=Math.hypot(rt.position(o).x-p.x,rt.position(o).y-p.y);if(d<=155){rt.damage(o,18,ball,'ball');const body=rt.body(o);if(body&&!body.isStatic){const v=[rt.position(o).x-p.x,rt.position(o).y-p.y],length=Math.hypot(...v)||1;rt.setVelocity(o,v.map(x=>x/length*500));}}}
-        if(kind==='spark'){const points=[[p.x,p.y]],remaining=new Set(targets);let current=p;for(let i=0;i<4;i++){const candidate=[...remaining].sort((a,b)=>Math.hypot(rt.position(a).x-current.x,rt.position(a).y-current.y)-Math.hypot(rt.position(b).x-current.x,rt.position(b).y-current.y))[0];if(!candidate||Math.hypot(rt.position(candidate).x-current.x,rt.position(candidate).y-current.y)>180)break;current={...rt.position(candidate)};points.push([current.x,current.y]);remaining.delete(candidate);rt.damage(candidate,12,ball,'ball');}this.emit('lightning',p.x,p.y,c,80,points);}
+        if(kind==='spark'){
+            const points=[[p.x,p.y]],remaining=new Set(targets);
+            let current=p;
+            const distance=o=>Math.hypot(rt.position(o).x-current.x,rt.position(o).y-current.y);
+            for(let i=0;i<4;i++){
+                const candidate=[...remaining].sort((a,b)=>distance(a)-distance(b))[0];
+                if(!candidate||distance(candidate)>180)break;
+                current={...rt.position(candidate)};
+                points.push([current.x,current.y]);
+                remaining.delete(candidate);
+                // Only the presentation of this synchronous hit is staggered.
+                this.scene.feedback?.chainTarget?.(i+1);
+                try { rt.damage(candidate,12,ball,'ball'); }
+                finally { this.scene.feedback?.chainTarget?.(0); }
+            }
+            this.emit('lightning',p.x,p.y,c,80,points);
+        }
     }
     flipperHit(flipper,ball){if(!flipper.isFlipping)return;const rt=this.rt,r=ball.runtime;this.emit('paddle',rt.position(ball).x,rt.position(ball).y,this.color(this.kind(ball)),50+50*(flipper.runtime.releasedCharge??0));
         if(this.kind(ball)!=='normal')rt.enqueue(()=>{if(!r.active||r.heldBy)return;const speed=Math.min(1250,Math.max(900,Math.hypot(...rt.velocity(ball))*1.1));rt.setVelocity(ball,rt.vectorAt(flipper.isLeft?-65:-115,speed));});
@@ -90,10 +106,17 @@ class ActionRuntime {
             const color=this.kind(b)==='normal'?(this.scene.feedback?.accent??0xd8f4ff):this.color(this.kind(b));
             for(let i=1;i<trail.length;i++){
                 const [x,y]=trail[i-1],[u,v]=trail[i],q=i/trail.length;
-                if(Math.hypot(x-u,y-v)<.6)continue;
-                g.lineStyle(b.radius*1.55*q,color,.15*q).lineBetween(x,y,u,v);
-                g.lineStyle(b.radius*.72*q,color,.72*q).lineBetween(x,y,u,v);
-                if(q>.45)g.lineStyle(b.radius*.26*q,0xffffff,.72*q).lineBetween(x,y,u,v);
+                const dist=Math.hypot(x-u,y-v);
+                if(dist<.6)continue;
+                const r=b.radius*q*(.46+.68*Math.min(1,dist/13));
+                g.lineStyle(r*3.2,color,.19*q).lineBetween(x,y,u,v);
+                g.lineStyle(r*1.42,color,.93*q).lineBetween(x,y,u,v);
+                g.lineStyle(r*.58,0xffffff,.94*q).lineBetween(x,y,u,v);
+                if(dist>8){
+                    const dx=(x-u)*r*1.36/dist,dy=(y-v)*r*1.36/dist;
+                    for(const s of [-1,1])g.lineStyle(1.6,color,.88*q)
+                        .lineBetween(x+s*dy,y-s*dx,u+s*dy,v-s*dx);
+                }
             }
         }
         for(const item of this.pending){const q=Math.max(0,Math.min(1,(t-item.start)/(item.due-item.start)));g.lineStyle(2,0xffe39f,.4+.5*q);g.strokeCircle(item.x,item.y,40-15*q);g.lineBetween(item.x-15,item.y,item.x+15,item.y);g.lineBetween(item.x,item.y-15,item.x,item.y+15);}

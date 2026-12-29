@@ -21,7 +21,7 @@ async function open(t, options = {}, init) {
     page.on('pageerror', e => errors.push(e.message)); page.on('request', r => requests.push(r.url()));
     t.after(async () => {
         await context.close(); assert.deepEqual(errors, []);
-        const localDocuments = [url, url + '?table=action-spark', url + '?edit=1', url + '?table=unknown'];
+        const localDocuments = [url, url + '?table=action-spark', url + '?table=action-spark&aim=left', url + '?edit=1', url + '?table=unknown'];
         assert(requests.every(u => localDocuments.includes(u) || u.startsWith('data:') || u === 'https://cdnjs.cloudflare.com/ajax/libs/phaser/3.60.0/phaser.min.js'));
     });
     if (init) await page.addInitScript(init);
@@ -167,6 +167,10 @@ test('台の検索と絞り込み、台・編集への直通リンク、未知�
     await p.goto(url + '?table=action-spark');
     await p.waitForFunction(() => pinballGame.mode === 'play');
     assert.equal(await p.evaluate(() => pinballGame.play.table.id), 'action-spark');
+    assert.equal(await p.evaluate(() => pinballGame.play.aim), 0);
+    await p.goto(url + '?table=action-spark&aim=left');
+    await p.waitForFunction(() => pinballGame.mode === 'play');
+    assert.equal(await p.evaluate(() => pinballGame.play.aim), -1);
     await p.goto(url + '?edit=1');
     await p.waitForFunction(() => pinballGame.mode === 'edit');
     assert(await p.locator('#add-wall-button').isVisible());

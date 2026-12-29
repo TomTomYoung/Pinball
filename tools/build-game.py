@@ -30,7 +30,7 @@ if args.cue:
         import_cue(pack,name,archive,args.variant)
 template=(ROOT/'src/index.template.html').read_text(encoding='utf-8')
 template=template.replace('/* PINBALL_ARCADE_STYLE */',(ROOT/'src/arcade.css').read_text(encoding='utf-8'))
-runtime=(ROOT/'src/media.js').read_text(encoding='utf-8')+'\n'+(ROOT/'src/feedback.js').read_text(encoding='utf-8')
+runtime='\n'.join((ROOT/'src'/name).read_text(encoding='utf-8') for name in ['media.js','impact.js','feedback.js'])
 tables=(ROOT/'src/tables.js').read_text(encoding='utf-8')
 assert template.count('__PINBALL_ASSET_PACK__')==1
 assert template.count('/* PINBALL_MEDIA_RUNTIME */')==1

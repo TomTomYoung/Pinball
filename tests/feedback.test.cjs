@@ -70,22 +70,40 @@ test('台選択から発射、実衝突、軽減、次球、ミュートと画�
             chains:fx.bolts[0]?.points.length,sound:a.history.filter(x=>x==='se-spark').length,
             foreground:spark?.sprite.depth<g.ball.gameObject.depth});
         step(5);
-        const f=spark?.sprite.frame.name;
+        const f=spark?.sprite.frame.name,stage=fx.stage,cam=g.cameras.main;
+        const zoom=cam.zoom;
+        out.impact=stage.sign?.label.text==='3 CHAIN'&&stage.sign.label.visible
+            &&stage.chips.length>0&&stage.lights.some(l=>l.visible)&&zoom>1&&zoom<=1.026;
+        const clean=()=>!stage.sign&&!stage.chips.length&&!stage.events.length
+            &&cam.zoom===1&&cam.scrollX===0&&cam.scrollY===0;
         app.pauseRound(); step(14);
-        out.frozen=f===spark?.sprite.frame.name && g.runtime.frame===108;
+        out.frozen=f===spark?.sprite.frame.name && g.runtime.frame===108 && zoom===cam.zoom;
         app.resumeRound();
-        step(88);
+        step(81);
+        const deaths=fx.layers.filter(e=>e.name==='kill');
+        out.delays=deaths.map(e=>Math.round((e.start-fx.time)*1000));
+        out.before=deaths.every(e=>!e.sprite.visible)&&fx.labels.every(e=>!e.label.visible);
+        step(7);
         out.hit=g.score;out.path=fx.bolts[0]?.points.length;
         out.drops=fx.labels.filter(l=>l.label.text==='+200').length;
+        out.firstDrop=deaths.filter(e=>e.sprite.visible).length;
+        step(1);
+        out.arrived=deaths.every(e=>e.sprite.visible)&&stage.sign?.label.text==='5 CHAIN'
+            &&stage.sign.label.visible&&fx.labels.every(e=>e.label.visible);
         const nodes=a.nodes.size;
         a.setMuted(true);
         for(let i=0;i<80;i++)fx.fire('kill',{x:100,y:200});
-        out.limits=fx.layers.length===32&&a.nodes.size===nodes;
+        fx.draw();
+        out.limits=fx.layers.length===32&&a.nodes.size===nodes&&stage.chips.length===220
+            &&stage.events.length===22&&stage.lights.length<=48;
         g.ball.setPosition(400,1100);g.update();
-        out.cleared=g.waitingLaunch&&!fx.bolts.length&&!fx.layers.length&&!fx.labels.length;
+        // The new ball has one steady halo before launch. No strike is active.
+        const lit=stage.lights.filter(l=>l.visible);
+        out.cleared=lit.length===1&&lit[0].x===g.spawn.x&&lit[0].y===g.spawn.y
+            &&g.waitingLaunch&&!fx.bolts.length&&!fx.layers.length&&!fx.labels.length&&clean();
         document.querySelector('#reduce-effects').click();
         g.launchBall(); step(108);
-        out.reduced=app.reduceEffects&&!fx.layers.length&&!fx.bolts.length&&!fx.labels.length;
+        out.reduced=stage.lights.every(l=>!l.visible)&&app.reduceEffects&&!fx.layers.length&&!fx.bolts.length&&!fx.labels.length&&clean();
         document.querySelector('#reduce-effects').click();
         app.game.loop.wake();
         return out;
@@ -96,6 +114,8 @@ test('台選択から発射、実衝突、軽減、次球、ミュートと画�
     assert.equal(trace.tick,103);assert.equal(trace.aim,-1);
     assert.equal(trace.images,55);assert.equal(trace.sounds,23);
     assert.equal(trace.peak,trace.firstFrame);assert.equal(trace.sound,1);assert.equal(trace.chains,3);
+    assert(trace.impact&&trace.before&&trace.arrived);
+    assert.deepEqual(trace.delays,[96,128]);assert.equal(trace.firstDrop,1);
     assert.equal(trace.hit,560);assert.equal(trace.path,5);assert.equal(trace.drops,2);
     await page.click('#tables-button');
     await page.waitForFunction(()=>pinballGame.mode==='edit'&&!pinballGame.play.feedback);
@@ -109,12 +129,13 @@ test('台選択から発射、実衝突、軽減、次球、ミュートと画�
         const g=pinballGame.play;
         for(let i=0;i<84;i++)g.update(0,1000/60);
         const out={taps,scrolls,width:document.documentElement.scrollWidth,
-            balls:g.runtime.liveBalls().length,award:g.sweepAwarded,frames:g.feedback.layers.map(e=>e.name)};
+            sign:g.feedback.stage.sign?.label.text,balls:g.runtime.liveBalls().length,award:g.sweepAwarded,frames:g.feedback.layers.map(e=>e.name)};
         pinballGame.game.loop.wake();
         return out;
     });
     console.log('mobile',touch);
     assert.equal(touch.taps,2);assert.equal(touch.scrolls,0);assert.equal(touch.width,390);
+    assert.equal(touch.sign,'全点灯  +1,000');
     assert(touch.award&&touch.balls===3&&touch.frames.includes('split')&&touch.frames.includes('gold'));
     assert.deepEqual(errors,[]);
 });
